@@ -95,29 +95,25 @@ export function buildStockStrategyTimeline(input: StockStrategyTimelineInput, li
     let improved = false;
     // A locked personal-benefit purchase cannot fund the target, but can still
     // earn value while waiting for the same bank or stock payout. Only defer it
-    // when a replay shows the target arriving enough sooner to be worth more
-    // than the benefit value given up until the block is bought again.
+    // when a replay without it earns more over the period this plan covers.
+    // Every purchase counts, so later blocks arriving sooner weigh against the
+    // benefit value given up. A plan cut off by the step limit is only known up
+    // to its last purchase, and both plans are valued up to that same date.
+    const knownUntil = result.end_reason === "step_limit"
+      ? result.timeline[result.timeline.length - 1].purchase_at!
+      : (result.as_of ?? 0) + FORECAST_HORIZON;
     for (let purchaseIndex = 0; purchaseIndex < result.timeline.length; purchaseIndex++) {
       const purchase = result.timeline[purchaseIndex];
       const row = purchase.step.recommendation.row;
       if (purchase.status !== "scheduled" || row.row_id === purchase.savings_target.row.row_id
         || row.stock_id === null || !input.lockedStockIds?.has(row.stock_id) || !isNonCashStockBenefit(row)) continue;
-      const reached = result.timeline.slice(purchaseIndex + 1).find(timing => reachesSavingsTarget(timing, purchase.savings_target));
-      // A truncated path does not establish that the purchase delays its target.
-      if (!reached && result.end_reason === "step_limit") continue;
+      // Nothing is known after the final purchase of a truncated path.
+      if (purchase.purchase_at! >= knownUntil) continue;
       const prefix = strategyPurchasePrefix(result.timeline.slice(0, purchaseIndex).map(entry => entry.step));
       const trialExclusions = new Map(exclusions);
       trialExclusions.set(prefix, new Set([...(exclusions.get(prefix) ?? []), row.row_id]));
       const trial = simulateStockStrategyTimeline(input, limit, trialExclusions);
-      const direct = trial.timeline.slice(purchaseIndex).find(timing => reachesSavingsTarget(timing, purchase.savings_target));
-      if (!direct) continue;
-      // Value each side at its annual rate over the time it is held or missed.
-      // A step the forecast never schedules counts as missed until the horizon.
-      const horizon = result.as_of! + FORECAST_HORIZON;
-      const rebought = trial.timeline.slice(purchaseIndex).find(timing => reachesSavingsTarget(timing, purchase.step.recommendation));
-      const gained = direct.step.annual_return_gain * ((reached?.purchase_at ?? horizon) - direct.purchase_at!) / YEAR;
-      const lost = purchase.step.annual_return_gain * ((rebought?.purchase_at ?? horizon) - purchase.purchase_at!) / YEAR;
-      if (gained <= lost + EPSILON) continue;
+      if (accruedValue(trial.timeline, knownUntil) <= accruedValue(result.timeline, knownUntil) + EPSILON) continue;
       exclusions = trialExclusions;
       result = trial;
       improved = true;
@@ -421,6 +417,12 @@ function strategyPurchasePrefix(steps: StockStrategyStep[]): string {
 
 function annualGainThrough(timeline: StockStrategyTiming[], index: number): number {
   return timeline.slice(0, index + 1).reduce((total, entry) => total + entry.step.annual_return_gain, 0);
+}
+
+/** Value earned by `until`, with each scheduled step earning its annual gain from its purchase date. */
+function accruedValue(timeline: StockStrategyTiming[], until: number): number {
+  return timeline.reduce((total, { status, purchase_at, step }) => status === "scheduled" && purchase_at! < until
+    ? total + step.annual_return_gain * (until - purchase_at!) / YEAR : total, 0);
 }
 
 function reachesSavingsTarget(timing: StockStrategyTiming, target: StockBuyRecommendation): boolean {

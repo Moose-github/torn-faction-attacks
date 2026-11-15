@@ -131,6 +131,27 @@ describe("strategy purchases using custom benefit values", () => {
     expect(result.timeline.flatMap(entry => entry.step.sales)).toEqual([]);
   });
 
+  it("counts later purchases arriving sooner when deferring a locked benefit", () => {
+    // Deferring block 2 gives up 75 days of it (about 132). Its own target, block 1,
+    // arrives 7.5 days sooner (about 27), and so do blocks 3 and 4 (about 63 and 95).
+    const rows = [stock(1, 200, 25.35, true), stock(2, 150, 12.3, true), stock(3, 500, 58.47, true), stock(4, 800, 88.92, true)];
+    const result = buildStockStrategyTimeline(input(rows, {
+      additionalIncomePerWeek: 140, lockedStockIds: new Set([1, 2, 3, 4]), savingsTargetLimit: 5,
+    }));
+    expect(result.timeline.map(entry => entry.step.recommendation.row.stock_id)).toEqual([1, 3, 4, 2]);
+    expect(result.timeline.map(entry => (entry.purchase_at! - START) / DAY)).toEqual([10, 35, 75, 82.5].map(day => expect.closeTo(day, 5)));
+  });
+
+  it("values a replay cut off by the step limit over the same period as the plan it replaces", () => {
+    // Without block 2 the replay buys block 1 ten days sooner (about 143) and its
+    // two steps end before block 2 is bought again. Block 2 earns 100 by day 100.
+    const result = buildStockStrategyTimeline(input([stock(1, 1000, 100), stock(2, 100, 7, true), stock(3, 800, 76)], {
+      budget: 100, additionalIncomePerWeek: 70, lockedStockIds: new Set([2]),
+    }), 2);
+    expect(result.timeline.map(entry => entry.step.recommendation.row.stock_id)).toEqual([1, 3]);
+    expect(result.timeline[0].purchase_at).toBeCloseTo(START + 90 * DAY, 5);
+  });
+
   it("keeps a locked personal-benefit purchase when the target waits for the same bank payout", () => {
     const result = buildStockStrategyTimeline(input([stock(1, 1000, 100), stock(2, 100, 9, true)], {
       budget: 100, lockedStockIds: new Set([2]), cityBankActive: true,
