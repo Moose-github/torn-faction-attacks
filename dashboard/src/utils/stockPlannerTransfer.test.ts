@@ -92,6 +92,28 @@ describe("stock planner export/import", () => {
     expect(() => sanitizeStockPlannerExport({ ...fixture(), version: 2 })).toThrow("supported");
   });
 
+  it.each([0, 0.5, 1.5])("rejects an imported %s-day stock reward cycle", frequency => {
+    const data = fixture();
+    data.roi.rows[0].frequency_days = frequency;
+    expect(() => parseStockPlannerFile(JSON.stringify(data))).toThrow("invalid values");
+  });
+
+  it.each([0, 0.5, 1.5])("rejects an imported %s-day cycle in saved payout timing", frequency => {
+    const data = fixture();
+    data.portfolio!.stocks[0].bonus!.frequency = frequency;
+    expect(() => parseStockPlannerFile(JSON.stringify(data))).toThrow("invalid values");
+  });
+
+  it.each([1, 7, 31])("preserves a valid %s-day cycle and its valuation", frequency => {
+    const data = fixture();
+    const row = data.roi.rows[0];
+    row.frequency_days = frequency;
+    row.annual_return = row.benefit_value * 365 / frequency;
+    row.roi_percent = row.annual_return / row.increment_cost * 100;
+    data.portfolio!.stocks[0].bonus = { available: false, increment: 1, progress: 0, frequency };
+    expect(parseStockPlannerFile(serializeStockPlannerExport(data))).toEqual(data);
+  });
+
   it("rejects invalid numbers, missing settings, duplicate holdings and oversized files", () => {
     const data = fixture();
     expect(() => sanitizeStockPlannerExport({ ...data, asOf: Infinity })).toThrow("invalid values");

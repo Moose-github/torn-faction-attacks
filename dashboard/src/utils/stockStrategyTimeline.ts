@@ -92,6 +92,29 @@ export function buildStockStrategyTimeline(input: StockStrategyTimelineInput, li
   // its fees, payout progress and the correct cost of completing later blocks.
   for (let pass = 0; pass < limit; pass++) {
     let improved = false;
+    // A locked personal-benefit purchase cannot fund the target, but can still
+    // earn value while waiting for the same bank or stock payout. Only defer it
+    // when a replay proves that doing so brings the target forward.
+    for (let purchaseIndex = 0; purchaseIndex < result.timeline.length; purchaseIndex++) {
+      const purchase = result.timeline[purchaseIndex];
+      const row = purchase.step.recommendation.row;
+      if (purchase.status !== "scheduled" || row.row_id === purchase.savings_target.row.row_id
+        || row.stock_id === null || !input.lockedStockIds?.has(row.stock_id) || !isNonCashStockBenefit(row)) continue;
+      const reached = result.timeline.slice(purchaseIndex + 1).find(timing => reachesSavingsTarget(timing, purchase.savings_target));
+      // A truncated path does not establish that the purchase delays its target.
+      if (!reached && result.end_reason === "step_limit") continue;
+      const prefix = strategyPurchasePrefix(result.timeline.slice(0, purchaseIndex).map(entry => entry.step));
+      const trialExclusions = new Map(exclusions);
+      trialExclusions.set(prefix, new Set([...(exclusions.get(prefix) ?? []), row.row_id]));
+      const trial = simulateStockStrategyTimeline(input, limit, trialExclusions);
+      const direct = trial.timeline.slice(purchaseIndex).find(timing => reachesSavingsTarget(timing, purchase.savings_target));
+      if (!direct || (reached && direct.purchase_at! + EPSILON >= reached.purchase_at!)) continue;
+      exclusions = trialExclusions;
+      result = trial;
+      improved = true;
+      break;
+    }
+    if (improved) continue;
     for (const { purchaseIndex, saleIndex } of unproductiveStockPurchases(result, input.rows)) {
       const purchase = result.timeline[purchaseIndex];
       const replacement = result.timeline[saleIndex];
@@ -126,6 +149,11 @@ function simulateStockStrategyTimeline(
   const result: StockStrategyForecast = { as_of: snapshot?.refreshed_at || null, issues: [], warnings: [], weekly_investment_income: null, timeline: [], savings_target: null, end_reason: null };
   if (!snapshot || snapshot.refreshed_at <= 0 || utcDay(snapshot.refreshed_at) !== utcDay(input.asOf) || snapshot.refreshed_at > input.asOf) {
     result.issues.push("Refresh owned stocks today (UTC) to calculate payout dates. Historical collections are not assumed.");
+    return result;
+  }
+  if (input.rows.some(row => row.investment_type === "stock" && !validStockFrequency(row.frequency_days))
+    || snapshot.stocks.some(stock => stock.bonus?.frequency != null && !validStockFrequency(stock.bonus.frequency))) {
+    result.issues.push("Stock reward cycles must be positive whole numbers of days. Refresh stock data or import a valid planner file.");
     return result;
   }
   if (snapshot.city_bank === undefined) result.issues.push("Refresh owned stocks to load City Bank details before forecasting; the bank request may have failed.");
@@ -259,9 +287,9 @@ function simulateStockStrategyTimeline(
         else credit(payout);
         schedule.increment = coveredIncrement(id);
         schedule.cycleStart = utcDay(schedule.next);
-        // Progress is counted in whole UTC days. A shorter cycle (possible in an
-        // imported file) would land back on the same instant and never advance.
-        schedule.next = schedule.cycleStart + Math.max(1, schedule.frequency) * DAY;
+        // Validated whole-day cycles advance on UTC boundaries and use the same
+        // frequency for the first payout, later payouts and reported income.
+        schedule.next = schedule.cycleStart + schedule.frequency * DAY;
       }
     }
     if (bank && bank.next <= now) {
@@ -306,15 +334,7 @@ function simulateStockStrategyTimeline(
     const stepInput = { ...input, rows: saleRows, lockedStockIds, excludedPurchaseRowIds,
       ownedSnapshot: currentSnapshot, cityBankActive: bank !== null, budget: cash, fhgTciHybridActive: false,
       fhgTciHybridBaselineShares: undefined, fhgTciHybridReservedShares: undefined };
-    let proposed = nextScheduledStockStrategyStep(stepInput, completed, limit);
-    // A personal benefit pays no cash towards the savings target, so buying one on
-    // the way only helps when it can later be sold into that target. A locked
-    // block cannot be, and would simply delay the target. It can still be the target.
-    while (proposed && proposed.recommendation.row.row_id !== proposed.savings_target.row.row_id
-      && nonCashRowIds.has(proposed.recommendation.row.row_id) && lockedStockIds.has(proposed.recommendation.row.stock_id!)) {
-      excludedPurchaseRowIds.add(proposed.recommendation.row.row_id);
-      proposed = nextScheduledStockStrategyStep(stepInput, completed, limit);
-    }
+    const proposed = nextScheduledStockStrategyStep(stepInput, completed, limit);
     if (!proposed) { result.end_reason = "no_options"; break; }
     if (!result.savings_target) result.savings_target = {
       recommendation: proposed.savings_target,
@@ -394,6 +414,14 @@ function annualGainThrough(timeline: StockStrategyTiming[], index: number): numb
   return timeline.slice(0, index + 1).reduce((total, entry) => total + entry.step.annual_return_gain, 0);
 }
 
+function reachesSavingsTarget(timing: StockStrategyTiming, target: StockBuyRecommendation): boolean {
+  const { step, status } = timing;
+  return status === "scheduled" && (step.recommendation.row.row_id === target.row.row_id || (
+    target.row.stock_id !== null && step.recommendation.row.stock_id === target.row.stock_id
+    && target.target_shares !== null && (step.recommendation.target_shares ?? 0) >= target.target_shares
+  ));
+}
+
 /** Find blocks sold before their additional rewards have covered trading fees. */
 function unproductiveStockPurchases(
   forecast: StockStrategyForecast,
@@ -450,12 +478,7 @@ function finishStockStrategyForecast(result: StockStrategyForecast, savingsTarge
   if (result.savings_target) {
     const target = result.savings_target.recommendation;
     // A purchase of a later increment can also complete the initial target.
-    const reached = result.timeline.find(({ step, status }) => status === "scheduled" && (
-      step.recommendation.row.row_id === target.row.row_id || (
-        target.row.stock_id !== null && step.recommendation.row.stock_id === target.row.stock_id
-        && target.target_shares !== null && (step.recommendation.target_shares ?? 0) >= target.target_shares
-      )
-    ));
+    const reached = result.timeline.find(timing => reachesSavingsTarget(timing, target));
     const last = result.timeline[result.timeline.length - 1];
     result.savings_target.purchase_at = reached?.purchase_at ?? null;
     result.savings_target.status = reached ? "scheduled"
@@ -486,3 +509,4 @@ function groupSavingsMilestones(timeline: StockStrategyTiming[]): void {
 
 function utcDay(timestamp: number): number { return Math.floor(timestamp / DAY) * DAY; }
 function nonNegative(value: number): number { return Number.isFinite(value) ? Math.max(0, value) : 0; }
+function validStockFrequency(value: number): boolean { return Number.isSafeInteger(value) && value >= 1; }

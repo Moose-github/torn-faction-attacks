@@ -103,8 +103,7 @@ describe("strategy purchases using custom benefit values", () => {
     expect(later.purchase_at).toBeCloseTo(START + 90.01 * DAY, 5);
   });
 
-  it("does not buy a locked personal-benefit block on the way to a savings target", () => {
-    // Locked shares cannot be sold into the target, so the purchase would only delay it.
+  it("defers a locked personal-benefit block when buying it delays the savings target", () => {
     const result = buildStockStrategyTimeline(input([stock(1, 1000, 100), stock(2, 100, 9, true)], {
       budget: 100, additionalIncomePerWeek: 70, lockedStockIds: new Set([2]),
     }), 2);
@@ -112,6 +111,42 @@ describe("strategy purchases using custom benefit values", () => {
     expect(result.timeline[0].purchase_at).toBeCloseTo(START + 90 * DAY, 5);
     expect(result.timeline[0].step.sales).toEqual([]);
     expect(result.timeline[1].status).toBe("scheduled");
+  });
+
+  it("keeps a locked personal-benefit purchase when the target waits for the same bank payout", () => {
+    const result = buildStockStrategyTimeline(input([stock(1, 1000, 100), stock(2, 100, 9, true)], {
+      budget: 100, lockedStockIds: new Set([2]), cityBankActive: true,
+      ownedSnapshot: { refreshed_at: START, stocks: [], city_bank: {
+        amount: 11000, profit: 1000, duration: 90, interest_rate: 10, until: START + 30 * DAY, invested_at: START - 60 * DAY,
+      } },
+    }), 2);
+    expect(result.timeline.map(entry => entry.step.recommendation.row.stock_id)).toEqual([2, 1]);
+    expect(result.timeline[0].purchase_at).toBe(START);
+    expect(result.timeline[1].purchase_at).toBe(START + 30 * DAY);
+    expect(result.timeline[1].non_cash_payouts?.reduce((sum, payout) => sum + payout.amount, 0)).toBe(36);
+    expect(result.timeline[1].funding).toMatchObject({ investment_income: 1000, ending_cash: 0 });
+    expect(result.timeline.flatMap(entry => entry.step.sales)).toEqual([]);
+  });
+
+  it.each([[0, "unfunded"], [0.1, "horizon"]] as const)(
+    "keeps an affordable locked benefit when %s weekly income cannot reach the target within the forecast", (income, status) => {
+      const result = buildStockStrategyTimeline(input([stock(1, 1000, 100), stock(2, 100, 9, true)], {
+        budget: 100, additionalIncomePerWeek: income, lockedStockIds: new Set([2]),
+      }), 2);
+      expect(result.timeline[0].step.recommendation.row.stock_id).toBe(2);
+      expect(result.timeline[0].purchase_at).toBe(START);
+      expect(result.timeline[1].status).toBe(status);
+      expect(result.timeline[1].purchase_at).toBeNull();
+      expect(result.timeline.flatMap(entry => entry.step.sales)).toEqual([]);
+    },
+  );
+
+  it("does not infer a delay when the target falls outside the purchase lookahead", () => {
+    const result = buildStockStrategyTimeline(input([stock(1, 1000, 100), stock(2, 100, 9, true)], {
+      budget: 100, additionalIncomePerWeek: 70, lockedStockIds: new Set([2]),
+    }), 1);
+    expect(result.timeline[0].step.recommendation.row.stock_id).toBe(2);
+    expect(result.timeline[0].purchase_at).toBe(START);
   });
 
   it("still buys a locked personal-benefit block when it is the savings target", () => {
@@ -134,20 +169,46 @@ describe("strategy purchases using custom benefit values", () => {
   it.each([
     ["a held personal block", true],
     ["a purchased cash block", false],
-  ])("finishes when %s has a sub-day reward frequency", (_label, personal) => {
-    // Imported planner files accept fractional frequencies.
+  ])("rejects a sub-day reward frequency for %s before creating payouts", (_label, personal) => {
     const fast = { ...stock(1, 100, 25, personal), frequency_days: 0.5 };
     const result = buildStockStrategyTimeline(input([fast, stock(2, 1000, 100)], {
       budget: 100, additionalIncomePerWeek: 70,
       ownedSnapshot: { refreshed_at: START, city_bank: null, stocks: personal ? [{ stock_id: 1, shares: 100, bonus: null }] : [] },
     }), 3);
+    expect(result.issues.join()).toContain("positive whole numbers of days");
+    expect(result.timeline).toEqual([]);
+    expect(result.weekly_investment_income).toBeNull();
+  });
+
+  it.each([0, 1.5])("rejects an invalid %s-day row cycle", frequency_days => {
+    const result = buildStockStrategyTimeline(input([{ ...stock(1, 100, 25), frequency_days }], { budget: 100 }), 1);
+    expect(result.issues.join()).toContain("positive whole numbers of days");
+    expect(result.timeline).toEqual([]);
+  });
+
+  it("rejects fractional saved payout timing even when the row frequency is valid", () => {
+    const result = buildStockStrategyTimeline(input([stock(1, 100, 25), stock(2, 25, 0.1)], {
+      ownedSnapshot: { refreshed_at: START, city_bank: null, stocks: [
+        { stock_id: 1, shares: 100, bonus: { increment: 1, available: false, progress: 0, frequency: 0.5 } },
+      ] },
+    }), 1);
+    expect(result.issues.join()).toContain("positive whole numbers of days");
+    expect(result.timeline).toEqual([]);
+  });
+
+  it("uses the same valid daily cycle for first payouts, repeated payouts and weekly income", () => {
+    const daily = { ...stock(1, 100, 175), frequency_days: 1, benefit_value: 25 };
+    const result = buildStockStrategyTimeline(input([daily, stock(2, 25, 0.1), stock(3, 100, 0.1)], {
+      budget: 100, lockedStockIds: new Set([1, 2]), savingsTargetLimit: 3,
+    }), 3);
     expect(result.issues).toEqual([]);
-    const scheduled = result.timeline.filter(entry => entry.status === "scheduled");
-    expect(scheduled.length).toBeGreaterThan(0);
-    const rewards = scheduled.flatMap(entry => [...(entry.funding?.payouts ?? []), ...(entry.non_cash_payouts ?? [])])
-      .filter(payout => payout.id === "stock:1").map(payout => payout.at);
-    expect(rewards.length).toBeGreaterThan(1);
-    for (let index = 1; index < rewards.length; index++) expect(rewards[index]).toBeGreaterThan(rewards[index - 1]);
+    expect(result.timeline[0].purchase_at).toBe(START);
+    expect(result.timeline[0].weekly_investment_income_after).toBe(175);
+    const firstPayout = Math.floor(START / DAY) * DAY + DAY;
+    expect(result.timeline[1].purchase_at).toBe(firstPayout);
+    const payouts = result.timeline.flatMap(entry => entry.funding?.payouts ?? []).filter(event => event.id === "stock:1");
+    expect(payouts.map(event => event.at)).toEqual([0, 1, 2, 3, 4].map(day => firstPayout + day * DAY));
+    expect(payouts.every(event => event.amount === 25)).toBe(true);
   });
 
   it("does not credit an existing personal block's imminent reward to a new mid-cycle upgrade", () => {

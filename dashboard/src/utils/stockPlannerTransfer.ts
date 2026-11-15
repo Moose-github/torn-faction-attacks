@@ -73,7 +73,8 @@ function parseRow(value: unknown): StockInvestmentRoiRow {
     increment: nullableNumber(row.increment), required_shares: nullableNumber(row.required_shares), total_shares_required: nullableNumber(row.total_shares_required),
     latest_price: nullableNumber(row.latest_price), increment_cost: number(row.increment_cost), total_cost: number(row.total_cost),
     benefit_key: nullableString(row.benefit_key), benefit_description: string(row.benefit_description),
-    valuation_source: valuation as StockInvestmentRoiRow["valuation_source"], frequency_days: number(row.frequency_days, Number.EPSILON),
+    valuation_source: valuation as StockInvestmentRoiRow["valuation_source"],
+    frequency_days: row.investment_type === "stock" ? integer(row.frequency_days, 1) : number(row.frequency_days, Number.EPSILON),
     benefit_value: number(row.benefit_value), annual_return: number(row.annual_return), days_to_break_even: number(row.days_to_break_even), roi_percent: number(row.roi_percent),
   };
   if (result.investment_type === "stock" && [result.stock_id, result.increment, result.required_shares, result.total_shares_required, result.latest_price].some(value => value === null || value <= 0)) invalid();
@@ -88,7 +89,8 @@ function parsePortfolio(value: unknown): OwnedStockSnapshot {
       stock_id: integer(stock.stock_id, 1), shares: integer(stock.shares),
       bonus: bonus === null ? null : {
         available: bonus.available === null ? null : bool(bonus.available),
-        increment: nullableNumber(bonus.increment), progress: nullableNumber(bonus.progress), frequency: nullableNumber(bonus.frequency),
+        increment: nullableNumber(bonus.increment), progress: nullableNumber(bonus.progress),
+        frequency: bonus.frequency === null ? null : integer(bonus.frequency, 1),
       },
     };
   });
