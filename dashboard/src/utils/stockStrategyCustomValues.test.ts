@@ -113,6 +113,24 @@ describe("strategy purchases using custom benefit values", () => {
     expect(result.timeline[1].status).toBe("scheduled");
   });
 
+  it.each([
+    // The target would arrive about two hours sooner (worth about 1.3); three energy rewards are worth 27.
+    { income: 34, order: [2, 1], firstAt: START },
+    // The target would arrive a week sooner (worth 100); the rewards missed until the later purchase are worth about 35.
+    { income: 20, order: [1, 2], firstAt: START + 20.5 * DAY },
+  ])("weighs the target's earlier value against the locked benefit's lost value at $income weekly income", ({ income, order, firstAt }) => {
+    const result = buildStockStrategyTimeline(input([stock(1, 1000, 100), stock(2, 100, 9, true), stock(3, 3000, 300)], {
+      budget: 100, additionalIncomePerWeek: income, lockedStockIds: new Set([2, 3]), savingsTargetLimit: 5,
+      ownedSnapshot: { refreshed_at: START, city_bank: null, stocks: [
+        { stock_id: 3, shares: 3000, bonus: { increment: 1, available: false, progress: 0, frequency: 7 } },
+      ] },
+    }), 4);
+    expect(result.timeline.map(entry => entry.step.recommendation.row.stock_id)).toEqual(order);
+    expect(result.timeline[0].purchase_at).toBe(firstAt);
+    expect(result.timeline.every(entry => entry.status === "scheduled")).toBe(true);
+    expect(result.timeline.flatMap(entry => entry.step.sales)).toEqual([]);
+  });
+
   it("keeps a locked personal-benefit purchase when the target waits for the same bank payout", () => {
     const result = buildStockStrategyTimeline(input([stock(1, 1000, 100), stock(2, 100, 9, true)], {
       budget: 100, lockedStockIds: new Set([2]), cityBankActive: true,

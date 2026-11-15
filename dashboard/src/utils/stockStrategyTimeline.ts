@@ -9,6 +9,7 @@ import {
 const DAY = 86_400;
 const WEEK = 7 * DAY;
 const YEAR = 365 * DAY;
+const FORECAST_HORIZON = 5 * YEAR;
 const TCI = "city_bank:tci_bonus";
 const EPSILON = 0.00001;
 const MAX_RECOMMENDATIONS = 9;
@@ -94,7 +95,8 @@ export function buildStockStrategyTimeline(input: StockStrategyTimelineInput, li
     let improved = false;
     // A locked personal-benefit purchase cannot fund the target, but can still
     // earn value while waiting for the same bank or stock payout. Only defer it
-    // when a replay proves that doing so brings the target forward.
+    // when a replay shows the target arriving enough sooner to be worth more
+    // than the benefit value given up until the block is bought again.
     for (let purchaseIndex = 0; purchaseIndex < result.timeline.length; purchaseIndex++) {
       const purchase = result.timeline[purchaseIndex];
       const row = purchase.step.recommendation.row;
@@ -108,7 +110,14 @@ export function buildStockStrategyTimeline(input: StockStrategyTimelineInput, li
       trialExclusions.set(prefix, new Set([...(exclusions.get(prefix) ?? []), row.row_id]));
       const trial = simulateStockStrategyTimeline(input, limit, trialExclusions);
       const direct = trial.timeline.slice(purchaseIndex).find(timing => reachesSavingsTarget(timing, purchase.savings_target));
-      if (!direct || (reached && direct.purchase_at! + EPSILON >= reached.purchase_at!)) continue;
+      if (!direct) continue;
+      // Value each side at its annual rate over the time it is held or missed.
+      // A step the forecast never schedules counts as missed until the horizon.
+      const horizon = result.as_of! + FORECAST_HORIZON;
+      const rebought = trial.timeline.slice(purchaseIndex).find(timing => reachesSavingsTarget(timing, purchase.step.recommendation));
+      const gained = direct.step.annual_return_gain * ((reached?.purchase_at ?? horizon) - direct.purchase_at!) / YEAR;
+      const lost = purchase.step.annual_return_gain * ((rebought?.purchase_at ?? horizon) - purchase.purchase_at!) / YEAR;
+      if (gained <= lost + EPSILON) continue;
       exclusions = trialExclusions;
       result = trial;
       improved = true;
@@ -177,7 +186,7 @@ function simulateStockStrategyTimeline(
   const schedules = new Map<number, StockSchedule>();
   const start = snapshot.refreshed_at;
   let now = start;
-  const end = start + 5 * YEAR;
+  const end = start + FORECAST_HORIZON;
   let cash = nonNegative(input.budget ?? 0);
   let openingCash = cash;
   let previousPurchase = start;
