@@ -1171,7 +1171,7 @@ function StockInvestmentPlanner({ imported, onImport, onExitImport, isImporting 
                 <div role="status">{strategyForecast.issues.map((issue) => <EmptyState key={issue} text={issue} />)}</div>
               ) : strategyTimeline.length === 0 ? (
                 <EmptyState text={strategyForecast.end_reason === "no_options"
-                  ? "Nothing left to buy: every investment is already owned, excluded or earns no cash return"
+                  ? "Nothing left to buy: every investment is already owned, excluded or has no valued return"
                   : "No strategy path matches the current budget"} />
               ) : (
                 <>
@@ -2026,7 +2026,7 @@ function strategyEndReasonText(reason: StockStrategyEndReason, savingsTargets: n
       : `The forecast stops after ${formatNumber(savingsTargets)} savings targets. Choose more targets to see further ahead.`;
     case "unfunded": return "The last step cannot be funded from modelled income. Add cash or weekly income to continue.";
     case "horizon": return "The next purchase falls beyond the five-year forecast.";
-    case "no_options": return "Nothing left earns a cash return. Every remaining investment is already owned, excluded or non-cash.";
+    case "no_options": return "Nothing left to buy. Every remaining investment is already owned, excluded or has no valued return.";
   }
 }
 
@@ -2062,7 +2062,7 @@ function StrategyStepRow({
         </strong>
         <small>{strategyStepTitle(step)}</small>
       </div>
-      {!isLowDetail && !isSavingsTarget ? <p className="stock-intermediary-purpose">Income-building purchase towards {bestOpportunityTitle(timing.savings_target.row)}.</p> : null}
+      {!isLowDetail && !isSavingsTarget ? <p className="stock-intermediary-purpose">Intermediary purchase before {bestOpportunityTitle(timing.savings_target.row)}.</p> : null}
       {isLowDetail
         ? recommendation.shares_needed !== null && recommendation.target_shares !== null
           ? <p>Buy {formatNumber(recommendation.shares_needed)} shares to hold {formatNumber(recommendation.target_shares)}.</p> : null

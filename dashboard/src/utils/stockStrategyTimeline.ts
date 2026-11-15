@@ -47,6 +47,8 @@ export type StockStrategyTiming = {
   weekly_investment_income_after: number | null;
   weekly_total_income_after: number | null;
   funding: StockStrategyFunding | null;
+  /** Personal benefits earned at their configured values, never credited as cash. */
+  non_cash_payouts?: StockStrategyPayout[];
 };
 export type StockStrategySavingsTarget = {
   recommendation: StockBuyRecommendation;
@@ -76,7 +78,7 @@ export type StockStrategyTimelineInput = StockBuyRecommendationInput & {
 
 type StockRow = StockInvestmentRecommendationRow & { stock_id: number; increment: number; total_shares_required: number };
 type StockSchedule = {
-  rows: StockRow[]; increment: number; frequency: number; next: number; cycleStart: number; passive: boolean;
+  rows: StockRow[]; increment: number; frequency: number; next: number; cycleStart: number; passive: boolean; nonCash: boolean;
 };
 type BankSchedule = { principal: number; duration: number; next: number; profit: number; estimated: boolean };
 
@@ -97,12 +99,13 @@ export function buildStockStrategyTimeline(input: StockStrategyTimelineInput, li
       const trialExclusions = new Map(exclusions);
       trialExclusions.set(prefix, new Set([...(exclusions.get(prefix) ?? []), purchase.step.recommendation.row.row_id]));
       const trial = simulateStockStrategyTimeline(input, limit, trialExclusions);
-      const direct = trial.timeline.slice(purchaseIndex).find(entry => entry.status === "scheduled"
+      const directIndex = trial.timeline.findIndex((entry, index) => index >= purchaseIndex && entry.status === "scheduled"
         && entry.step.recommendation.row.row_id === replacement.step.recommendation.row.row_id);
+      const direct = trial.timeline[directIndex];
       // Keep an intermediary when skipping it delays the destination or sacrifices
-      // income. A higher annual ROI alone does not make a short-lived buy useful.
+      // benefit value. Cash eligibility only controls funding and purchase dates.
       if (!direct || direct.purchase_at! > replacement.purchase_at! + EPSILON
-        || direct.weekly_investment_income_after! + EPSILON < replacement.weekly_investment_income_after!) continue;
+        || annualGainThrough(trial.timeline, directIndex) + EPSILON < annualGainThrough(result.timeline, saleIndex)) continue;
       exclusions = trialExclusions;
       result = trial;
       improved = true;
@@ -127,9 +130,11 @@ function simulateStockStrategyTimeline(
   if (snapshot.city_bank === undefined) result.issues.push("Refresh owned stocks to load City Bank details before forecasting; the bank request may have failed.");
   if (input.cityBankActive && snapshot.city_bank === null) result.issues.push("City Bank is marked active, but the API reports no deposit. Clear the active setting or refresh owned stocks.");
   const nonCashRowIds = new Set(input.rows.filter(isNonCashStockBenefit).map(row => row.row_id));
-  const rows = input.rows.filter((row) => !isFhgTciHybridRow(row)).map((row) => nonCashRowIds.has(row.row_id)
-    ? { ...row, benefit_value: 0, annual_return: 0, roi_percent: 0, days_to_break_even: Infinity }
-    : applyImportedCityBankReturn(row, snapshot.city_bank));
+  // Investment decisions must count the value of every benefit, including
+  // custom personal-resource values. Cash eligibility belongs to the payout
+  // schedule, not the valuations used to rank sales and calculate annual gains.
+  const rows = input.rows.filter((row) => !isFhgTciHybridRow(row))
+    .map((row) => applyImportedCityBankReturn(row, snapshot.city_bank));
   const protectedIds = bankReturnProtectedStockIds(rows, snapshot.city_bank);
   const lockedStockIds = new Set([...(input.lockedStockIds ?? []), ...protectedIds]);
   const stockRows = new Map<number, StockRow[]>();
@@ -149,6 +154,7 @@ function simulateStockStrategyTimeline(
   let previousPurchase = start;
   let additional = 0;
   let payouts: StockStrategyPayout[] = [];
+  let nonCashPayouts: StockStrategyPayout[] = [];
   let sources = new Map<string, StockStrategyFundingSource>();
   const weeklyAdditional = nonNegative(input.additionalIncomePerWeek);
   const rentalRow = rows.find((row) => row.investment_type === "private_island");
@@ -168,7 +174,7 @@ function simulateStockStrategyTimeline(
   for (const position of snapshot.stocks) {
     const group = stockRows.get(position.stock_id);
     if (!group) continue; // Unvalued/passive benefits are not cash sources in the ROI table.
-    if (nonCashRowIds.has(group[0].row_id)) continue;
+    const nonCash = nonCashRowIds.has(group[0].row_id);
     if (importedBank && group[0].benefit_key === TCI) continue; // The imported bank return already contains any applied bonuses.
     const count = coveredIncrement(position.stock_id);
     if (!count) continue;
@@ -178,6 +184,13 @@ function simulateStockStrategyTimeline(
     const frequency = bonus?.frequency ?? (ready ? (passive ? 7 : group[0].frequency_days) : null);
     if (!bonus || (!passive && (bonus.increment === null || bonus.increment <= 0 || bonus.increment > count)) || frequency === null || frequency <= 0
       || (!ready && (bonus.progress === null || bonus.progress < 0 || bonus.progress >= frequency || (!passive && bonus.available === null)))) {
+      if (nonCash) {
+        // Missing personal-benefit timing must not block cash forecasting. Start
+        // a fresh cycle conservatively when comparing later purchases and sales.
+        schedules.set(position.stock_id, { rows: group, increment: count, passive: false, nonCash: true,
+          frequency: group[0].frequency_days, cycleStart: utcDay(start), next: utcDay(start) + group[0].frequency_days * DAY });
+        continue;
+      }
       if (passive) {
         result.warnings.push(`${group[0].acronym ?? group[0].name}: activation timing is unavailable; future bank estimates exclude this bonus.`);
         continue;
@@ -186,14 +199,14 @@ function simulateStockStrategyTimeline(
       continue;
     }
     schedules.set(position.stock_id, {
-      rows: group, increment: passive ? count : bonus.increment!, frequency, passive,
+      rows: group, increment: passive ? count : bonus.increment!, frequency, passive, nonCash,
       cycleStart: utcDay(start) - (bonus.progress ?? 0) * DAY,
       next: ready ? (passive ? Infinity : start) : utcDay(start) + (frequency - bonus.progress!) * DAY,
     });
   }
   if (input.rows.some(isFhgTciHybridRow) || input.fhgTciHybridActive) result.warnings.push("The FHG/TCI hybrid is excluded. FHG rewards and bank returns are modelled separately.");
   if (rentalAnnual > 0) result.warnings.push("Private Island rent is an averaged estimate; stock rewards and bank interest use payout dates.");
-  if (nonCashRowIds.size > 0) result.warnings.push("Energy, nerve, happiness and ammunition rewards are not cash. Their personal values are excluded from cash income and strategy purchases; unlocked shares can still be sold.");
+  if (nonCashRowIds.size > 0) result.warnings.push("Energy, nerve, happiness and ammunition rewards are not cash. Their configured values count in purchase recommendations, sale comparisons and annual gains. Only cash and sellable rewards fund future purchases.");
   if (importedBank && protectedIds.some((id) => (holdings.get(id) ?? 0) > 0)) result.warnings.push("The bank forecast repeats your imported return without adding TCI again. Owned TCI is kept while assuming the same bank bonuses.");
   if (result.issues.length) return result;
 
@@ -208,7 +221,7 @@ function simulateStockStrategyTimeline(
   function weeklyIncome(): number {
     let annual = rentalAnnual;
     for (const [id, schedule] of schedules) {
-      if (!schedule.passive) annual += schedule.rows.filter((row) => row.increment <= coveredIncrement(id))
+      if (!schedule.passive && !schedule.nonCash) annual += schedule.rows.filter((row) => row.increment <= coveredIncrement(id))
         .reduce((total, row) => total + row.benefit_value * 365 / schedule.frequency, 0);
     }
     if (bank) annual += bank.profit * 365 / bank.duration;
@@ -234,13 +247,19 @@ function simulateStockStrategyTimeline(
     // Passive activation happens before a bank renewal at the same timestamp.
     for (const schedule of schedules.values()) if (schedule.passive && schedule.next <= now) schedule.next = Infinity;
     for (const [id, schedule] of schedules) {
-      if (schedule.passive || schedule.next > now) continue;
+      if (schedule.passive) continue;
       const row = schedule.rows[0];
-      credit({ id: `stock:${id}`, label: `${row.acronym ?? row.name}: ${row.benefit_description.replace(/^1x\s+/i, "")}`,
-        at: now, amount: payoutValue(schedule), reward_count: schedule.increment, estimated: true });
-      schedule.increment = coveredIncrement(id);
-      schedule.cycleStart = utcDay(now);
-      schedule.next = schedule.cycleStart + schedule.frequency * DAY;
+      // The clock follows cash availability, so several personal-benefit cycles
+      // can elapse between purchases without changing when cash becomes available.
+      while (schedule.next <= now) {
+        const payout = { id: `stock:${id}`, label: `${row.acronym ?? row.name}: ${row.benefit_description.replace(/^1x\s+/i, "")}`,
+          at: schedule.next, amount: payoutValue(schedule), reward_count: schedule.increment, estimated: true };
+        if (schedule.nonCash) nonCashPayouts.push(payout);
+        else credit(payout);
+        schedule.increment = coveredIncrement(id);
+        schedule.cycleStart = utcDay(schedule.next);
+        schedule.next = schedule.cycleStart + schedule.frequency * DAY;
+      }
     }
     if (bank && bank.next <= now) {
       credit({ id: "city_bank", label: "City Bank interest", at: now, amount: bank.profit, reward_count: 1, estimated: bank.estimated,
@@ -251,14 +270,15 @@ function simulateStockStrategyTimeline(
     }
   }
   function refreshSchedule(id: number, purchase: boolean): void {
+    const group = stockRows.get(id);
+    if (!group) { schedules.delete(id); return; }
     const count = coveredIncrement(id);
     const old = schedules.get(id);
     if (!count) { schedules.delete(id); return; }
-    const group = stockRows.get(id)!;
     if (!old || (!purchase && count < old.increment)) {
       const passive = group[0].benefit_key === TCI;
       const frequency = passive ? 7 : group[0].frequency_days;
-      schedules.set(id, { rows: group, increment: count, passive, frequency,
+      schedules.set(id, { rows: group, increment: count, passive, frequency, nonCash: nonCashRowIds.has(group[0].row_id),
         cycleStart: utcDay(now), next: utcDay(now) + frequency * DAY });
       if (old) result.warnings.push(`${group[0].acronym ?? group[0].name}: a sale interrupts the active entitlement; the remaining cycle is conservatively restarted.`);
     } else if (purchase && !old.passive && utcDay(now) === old.cycleStart) {
@@ -272,7 +292,7 @@ function simulateStockStrategyTimeline(
     processPayouts();
     const currentSnapshot: OwnedStockSnapshot = { ...snapshot, stocks: [...holdings].map(([stock_id, shares]) => ({ stock_id, shares, bonus: null })) };
     const excludedPurchaseRowIds = new Set([
-      ...(input.excludedPurchaseRowIds ?? []), ...nonCashRowIds, ...(exclusions.get(strategyPurchasePrefix(completed)) ?? []),
+      ...(input.excludedPurchaseRowIds ?? []), ...(exclusions.get(strategyPurchasePrefix(completed)) ?? []),
     ]);
     if (!bank || importedBank) for (const row of rows) {
       if (row.benefit_key === TCI) excludedPurchaseRowIds.add(row.row_id);
@@ -299,9 +319,9 @@ function simulateStockStrategyTimeline(
       }
       // Unix-second doubles can round a tiny wait back to `now`; always advance the clock.
       const nextCash = continuousPerSecond > 0 ? Math.max(now + 0.000001, now + (cashTarget - cash) / continuousPerSecond) : Infinity;
-      const nextPayout = Math.min(bank?.next ?? Infinity, ...[...schedules.values()].map((schedule) => schedule.next));
+      const nextPayout = Math.min(bank?.next ?? Infinity, ...[...schedules.values()].filter(schedule => !schedule.nonCash).map(schedule => schedule.next));
       const next = Math.min(nextCash, nextPayout);
-      const futureStockIncome = [...schedules.values()].some((schedule) => !schedule.passive && schedule.rows.some((row) => row.benefit_value > 0));
+      const futureStockIncome = [...schedules.values()].some((schedule) => !schedule.passive && !schedule.nonCash && schedule.rows.some((row) => row.benefit_value > 0));
       const futureBankIncome = bank && (bank.profit > 0 || (!importedBank && (bankRow?.annual_return ?? 0) > 0));
       if ((!futureStockIncome && !futureBankIncome && continuousPerSecond <= 0) || next > end || !Number.isFinite(next)) {
         const status = !futureStockIncome && !futureBankIncome && continuousPerSecond <= 0 ? "unfunded" : "horizon";
@@ -337,7 +357,7 @@ function simulateStockStrategyTimeline(
     const investmentSources = [...sources.values()];
     result.timeline.push({ step, savings_target: proposed.savings_target, purchase_at: now, status: "scheduled", wait_weeks: (now - previousPurchase) / WEEK,
       elapsed_weeks: (now - start) / WEEK, weekly_investment_income_after: weeklyIncome(),
-      weekly_total_income_after: weeklyIncome() + weeklyAdditional,
+      weekly_total_income_after: weeklyIncome() + weeklyAdditional, non_cash_payouts: nonCashPayouts,
       funding: { starting_cash: openingCash, sales: step.sales, investment_income: investmentSources.reduce((sum, source) => sum + source.amount, 0),
         investment_income_sources: investmentSources, payouts, additional_income: additional,
         total_available: totalAvailable, purchase_cost: step.recommendation.estimated_cost, ending_cash: step.ending_cash },
@@ -348,6 +368,7 @@ function simulateStockStrategyTimeline(
     previousPurchase = now;
     additional = 0;
     payouts = [];
+    nonCashPayouts = [];
     sources = new Map();
   }
   result.end_reason ??= "step_limit";
@@ -356,6 +377,10 @@ function simulateStockStrategyTimeline(
 
 function strategyPurchasePrefix(steps: StockStrategyStep[]): string {
   return JSON.stringify(steps.map(step => step.recommendation.row.row_id));
+}
+
+function annualGainThrough(timeline: StockStrategyTiming[], index: number): number {
+  return timeline.slice(0, index + 1).reduce((total, entry) => total + entry.step.annual_return_gain, 0);
 }
 
 /** Find blocks sold before their additional rewards have covered trading fees. */
@@ -379,7 +404,7 @@ function unproductiveStockPurchases(
       // A further purchase in the same stock needs a separate comparison of the
       // combined blocks; do not attribute that purchase's rewards to this one.
       if (later.step.recommendation.row.stock_id === stockId) break;
-      for (const payout of later.funding?.payouts ?? []) {
+      for (const payout of [...(later.funding?.payouts ?? []), ...(later.non_cash_payouts ?? [])]) {
         if (payout.id !== `stock:${stockId}`) continue;
         earned += addedBlocks.filter(row => row.increment !== null && row.increment <= payout.reward_count)
           .reduce((sum, row) => sum + row.benefit_value, 0);

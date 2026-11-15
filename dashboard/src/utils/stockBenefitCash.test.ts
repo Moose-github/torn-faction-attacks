@@ -68,17 +68,76 @@ describe("cash forecasts with personal-resource rewards", () => {
     expect(utility.benefit_value).toBe(25);
   });
 
-  it("can sell unlocked utility shares but never buys a utility block to grow cash", () => {
+  it.each([
+    ["item:100_energy", "100 Energy"],
+    ["item:1000_happiness", "1000 Happiness"],
+    ["item:50_nerve", "50 Nerve"],
+    ["item:ammunition_pack", "1x Ammunition Pack"],
+  ])("rejects a sale that sacrifices the custom value of %s", (benefit_key, benefit_description) => {
     const result = buildStockStrategyTimeline({
-      rows: [utility, target], budget: 75, additionalIncomePerWeek: 0, asOf: start,
+      rows: [{ ...utility, benefit_key, benefit_description }, target], budget: 75, additionalIncomePerWeek: 0, asOf: start,
       cityBankActive: false, minimumRoi: null, affordableOnly: false,
       ownedSnapshot: { refreshed_at: start, city_bank: null, stocks: [{ stock_id: 1, shares: 100, bonus: null }] },
     });
+    expect(result.issues).toEqual([]);
+    expect(result.timeline[0].status).toBe("unfunded");
+    expect(result.timeline[0].step.sales).toEqual([]);
+    expect(result.weekly_investment_income).toBe(0);
+    expect(utility.annual_return).toBe(25 * 365 / 7);
+  });
+
+  it("allows a beneficial sale using the lower custom value and deducts it from annual gain", () => {
+    const lowerValue = { ...utility, benefit_value: 10, annual_return: 10 * 365 / 7, roi_percent: 10 * 365 / 7 };
+    const result = buildStockStrategyTimeline({
+      rows: [lowerValue, target], budget: 75, additionalIncomePerWeek: 0, asOf: start,
+      cityBankActive: false, minimumRoi: null, affordableOnly: false,
+      ownedSnapshot: { refreshed_at: start, city_bank: null, stocks: [{ stock_id: 1, shares: 100, bonus: null }] },
+    }, 1);
     expect(result.timeline).toHaveLength(1);
     expect(result.timeline[0].step.recommendation.row.stock_id).toBe(2);
     expect(result.timeline[0].purchase_at).toBe(start);
-    expect(result.timeline[0].step.sales[0]).toMatchObject({ stock_id: 1, shares: 26, current_annual_return: 0 });
+    expect(result.timeline[0].step.sales[0]).toMatchObject({ stock_id: 1, shares: 26, current_annual_return: lowerValue.annual_return });
+    expect(result.timeline[0].step.annual_return_gain).toBeCloseTo(15 * 365 / 7);
+    expect(result.weekly_investment_income).toBe(0);
+    expect(result.timeline[0].weekly_investment_income_after).toBeCloseTo(25);
     expect(result.timeline[0].funding?.investment_income).toBe(0);
+  });
+
+  it("sells a lower-return cash block before a more valuable custom benefit", () => {
+    const cheaperLoss = { ...target, row_id: "stock:3:1", stock_id: 3,
+      benefit_value: 5, annual_return: 5 * 365 / 7, roi_percent: 5 * 365 / 7 };
+    const result = buildStockStrategyTimeline({
+      rows: [utility, target, cheaperLoss], budget: 1, additionalIncomePerWeek: 0, asOf: start,
+      cityBankActive: false, minimumRoi: null, affordableOnly: false,
+      ownedSnapshot: { refreshed_at: start, city_bank: null, stocks: [
+        { stock_id: 1, shares: 100, bonus: null },
+        { stock_id: 3, shares: 100, bonus: { increment: 1, available: false, progress: 0, frequency: 7 } },
+      ] },
+    }, 1);
+    expect(result.timeline[0].step.sales.map(sale => sale.stock_id)).toEqual([3]);
+    expect(result.timeline[0].step.annual_return_gain).toBeCloseTo(20 * 365 / 7);
+  });
+
+  it.each([
+    { shares: 150, rows: [utility, target], lost: 0 },
+    { shares: 300, rows: [
+      utility,
+      { ...utility, row_id: "stock:1:2", increment: 2, required_shares: 200, total_shares_required: 300,
+        increment_cost: 200, total_cost: 300, benefit_value: 10, annual_return: 10 * 365 / 7, roi_percent: 5 * 365 / 7 },
+      target,
+    ], lost: 10 * 365 / 7 },
+  ])("does not turn retained personal benefits into cash after a sale from $shares shares", ({ shares, rows, lost }) => {
+    const result = buildStockStrategyTimeline({
+      rows, budget: 75, additionalIncomePerWeek: 0, asOf: start,
+      cityBankActive: false, minimumRoi: null, affordableOnly: false,
+      ownedSnapshot: { refreshed_at: start, city_bank: null, stocks: [{ stock_id: 1, shares, bonus: null }] },
+    }, 1);
+    const first = result.timeline[0];
+    expect(first.step.sales[0]).toMatchObject({ stock_id: 1, shares: 26, retained_shares: shares - 26 });
+    expect(first.step.sales[0].current_annual_return).toBeCloseTo(lost);
+    expect(first.step.annual_return_gain).toBeCloseTo(target.annual_return - lost);
+    expect(first.weekly_investment_income_after).toBeCloseTo(25);
+    expect(first.funding?.investment_income).toBe(0);
   });
 
   it("still funds purchases from a ready tradable energy-drink reward", () => {
