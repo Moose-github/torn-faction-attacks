@@ -103,6 +103,25 @@ describe("strategy purchases using custom benefit values", () => {
     expect(later.purchase_at).toBeCloseTo(START + 90.01 * DAY, 5);
   });
 
+  it("does not buy a locked personal-benefit block on the way to a savings target", () => {
+    // Locked shares cannot be sold into the target, so the purchase would only delay it.
+    const result = buildStockStrategyTimeline(input([stock(1, 1000, 100), stock(2, 100, 9, true)], {
+      budget: 100, additionalIncomePerWeek: 70, lockedStockIds: new Set([2]),
+    }), 2);
+    expect(result.timeline.map(entry => entry.step.recommendation.row.stock_id)).toEqual([1, 2]);
+    expect(result.timeline[0].purchase_at).toBeCloseTo(START + 90 * DAY, 5);
+    expect(result.timeline[0].step.sales).toEqual([]);
+    expect(result.timeline[1].status).toBe("scheduled");
+  });
+
+  it("still buys a locked personal-benefit block when it is the savings target", () => {
+    const result = buildStockStrategyTimeline(input([stock(1, 100, 25, true), stock(2, 100, 10)], {
+      budget: 100, lockedStockIds: new Set([1]),
+    }), 1);
+    expect(result.timeline[0].step.recommendation.row.stock_id).toBe(1);
+    expect(result.timeline[0].purchase_at).toBe(START);
+  });
+
   it("skips a personal-benefit round trip that earns no reward before being sold", () => {
     const result = buildStockStrategyTimeline(input([stock(1, 1000, 100), stock(2, 100, 9, true)], {
       budget: 100, additionalIncomePerWeek: 7000,
@@ -110,6 +129,25 @@ describe("strategy purchases using custom benefit values", () => {
     expect(result.timeline[0].step.recommendation.row.stock_id).toBe(1);
     expect(result.timeline[0].purchase_at).toBeCloseTo(START + 0.9 * DAY, 5);
     expect(result.timeline[0].step.sales).toEqual([]);
+  });
+
+  it.each([
+    ["a held personal block", true],
+    ["a purchased cash block", false],
+  ])("finishes when %s has a sub-day reward frequency", (_label, personal) => {
+    // Imported planner files accept fractional frequencies.
+    const fast = { ...stock(1, 100, 25, personal), frequency_days: 0.5 };
+    const result = buildStockStrategyTimeline(input([fast, stock(2, 1000, 100)], {
+      budget: 100, additionalIncomePerWeek: 70,
+      ownedSnapshot: { refreshed_at: START, city_bank: null, stocks: personal ? [{ stock_id: 1, shares: 100, bonus: null }] : [] },
+    }), 3);
+    expect(result.issues).toEqual([]);
+    const scheduled = result.timeline.filter(entry => entry.status === "scheduled");
+    expect(scheduled.length).toBeGreaterThan(0);
+    const rewards = scheduled.flatMap(entry => [...(entry.funding?.payouts ?? []), ...(entry.non_cash_payouts ?? [])])
+      .filter(payout => payout.id === "stock:1").map(payout => payout.at);
+    expect(rewards.length).toBeGreaterThan(1);
+    for (let index = 1; index < rewards.length; index++) expect(rewards[index]).toBeGreaterThan(rewards[index - 1]);
   });
 
   it("does not credit an existing personal block's imminent reward to a new mid-cycle upgrade", () => {

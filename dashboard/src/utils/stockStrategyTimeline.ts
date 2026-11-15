@@ -102,10 +102,11 @@ export function buildStockStrategyTimeline(input: StockStrategyTimelineInput, li
       const directIndex = trial.timeline.findIndex((entry, index) => index >= purchaseIndex && entry.status === "scheduled"
         && entry.step.recommendation.row.row_id === replacement.step.recommendation.row.row_id);
       const direct = trial.timeline[directIndex];
-      // Keep an intermediary when skipping it delays the destination or sacrifices
-      // benefit value. Cash eligibility only controls funding and purchase dates.
+      // Keep an intermediary when skipping it delays the destination, sacrifices
+      // benefit value, or leaves less cash income to fund the purchases after it.
       if (!direct || direct.purchase_at! > replacement.purchase_at! + EPSILON
-        || annualGainThrough(trial.timeline, directIndex) + EPSILON < annualGainThrough(result.timeline, saleIndex)) continue;
+        || annualGainThrough(trial.timeline, directIndex) + EPSILON < annualGainThrough(result.timeline, saleIndex)
+        || direct.weekly_investment_income_after! + EPSILON < replacement.weekly_investment_income_after!) continue;
       exclusions = trialExclusions;
       result = trial;
       improved = true;
@@ -258,7 +259,9 @@ function simulateStockStrategyTimeline(
         else credit(payout);
         schedule.increment = coveredIncrement(id);
         schedule.cycleStart = utcDay(schedule.next);
-        schedule.next = schedule.cycleStart + schedule.frequency * DAY;
+        // Progress is counted in whole UTC days. A shorter cycle (possible in an
+        // imported file) would land back on the same instant and never advance.
+        schedule.next = schedule.cycleStart + Math.max(1, schedule.frequency) * DAY;
       }
     }
     if (bank && bank.next <= now) {
@@ -303,7 +306,15 @@ function simulateStockStrategyTimeline(
     const stepInput = { ...input, rows: saleRows, lockedStockIds, excludedPurchaseRowIds,
       ownedSnapshot: currentSnapshot, cityBankActive: bank !== null, budget: cash, fhgTciHybridActive: false,
       fhgTciHybridBaselineShares: undefined, fhgTciHybridReservedShares: undefined };
-    const proposed = nextScheduledStockStrategyStep(stepInput, completed, limit);
+    let proposed = nextScheduledStockStrategyStep(stepInput, completed, limit);
+    // A personal benefit pays no cash towards the savings target, so buying one on
+    // the way only helps when it can later be sold into that target. A locked
+    // block cannot be, and would simply delay the target. It can still be the target.
+    while (proposed && proposed.recommendation.row.row_id !== proposed.savings_target.row.row_id
+      && nonCashRowIds.has(proposed.recommendation.row.row_id) && lockedStockIds.has(proposed.recommendation.row.stock_id!)) {
+      excludedPurchaseRowIds.add(proposed.recommendation.row.row_id);
+      proposed = nextScheduledStockStrategyStep(stepInput, completed, limit);
+    }
     if (!proposed) { result.end_reason = "no_options"; break; }
     if (!result.savings_target) result.savings_target = {
       recommendation: proposed.savings_target,
