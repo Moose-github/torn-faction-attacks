@@ -285,7 +285,7 @@ export function Settings({
         {!linked && !isLoading ? (
           <div className="settings-link-notice" role="status">
             <strong>Discord link needed</strong>
-            <span>Ask an admin to sync Discord links before you turn on personal notifications.</span>
+            <span>If your Discord account is linked in Torn, the dashboard will pick it up automatically. Check back here to turn on personal notifications.</span>
           </div>
         ) : null}
         {isLoading ? (

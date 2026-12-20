@@ -5,6 +5,7 @@ import { syncMissingRankedWarReports } from "./ingestion";
 import { getDailyStatsAttention } from "./lifestyleStats/dailyAttention";
 import { auditDailyStatsAttention } from "./lifestyleStats/attentionAudit";
 import { refreshMemberAchievementSummariesIfStale } from "./memberAchievements";
+import { retryMissingMemberDiscordLinks } from "./memberDiscordLinks";
 import { readSyncTimestamp, upsertSyncTimestamp } from "./syncState";
 import { refreshTornApiUsageRollups } from "./tornApiUsage";
 import { Env, TornFactionMember } from "./types";
@@ -57,10 +58,12 @@ export async function runScheduledMaintenance(
   const tasks = buildScheduledMaintenanceTasks(env, options);
 
   const results = await Promise.all(tasks.map((task) => runMaintenanceTask(task)));
-  const retentionResult = await runMaintenanceTask({
-    name: "metrics retention cleanup",
-    run: () => cleanupOldMetrics(env),
-  });
+  // Use the roster refreshed by this run when choosing missing links.
+  const [discordLinks, retentionResult] = await Promise.all([
+    runMaintenanceTask({ name: "missing Discord links", run: () => retryMissingMemberDiscordLinks(env) }),
+    runMaintenanceTask({ name: "metrics retention cleanup", run: () => cleanupOldMetrics(env) }),
+  ]);
+  results.push(discordLinks);
   const loggedResults =
     retentionResult.details?.skipped === true ? results : [...results, retentionResult];
 

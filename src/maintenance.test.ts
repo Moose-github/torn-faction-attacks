@@ -6,6 +6,7 @@ import { syncMissingRankedWarReports } from "./ingestion";
 import { auditDailyStatsAttention } from "./lifestyleStats/attentionAudit";
 import { runHeatmapSamplingRetry, runScheduledMaintenance } from "./maintenance";
 import { refreshMemberAchievementSummariesIfStale } from "./memberAchievements";
+import { retryMissingMemberDiscordLinks } from "./memberDiscordLinks";
 import { cleanupRetaliationMessages } from "./retaliationDiscordMessages";
 import { refreshTornApiUsageRollups } from "./tornApiUsage";
 import type { Env } from "./types";
@@ -49,6 +50,8 @@ vi.mock("./retaliationDiscordMessages", async (importOriginal) => ({
   ...await importOriginal<typeof import("./retaliationDiscordMessages")>(),
   cleanupRetaliationMessages: vi.fn(),
 }));
+
+vi.mock("./memberDiscordLinks", () => ({ retryMissingMemberDiscordLinks: vi.fn() }));
 
 vi.mock("./tornApiUsage", async (importOriginal) => ({
   ...await importOriginal<typeof import("./tornApiUsage")>(),
@@ -105,6 +108,9 @@ describe("scheduled maintenance task logging", () => {
     vi.mocked(sampleFactionActivityHeatmaps).mockResolvedValue(metrics());
     vi.mocked(auditDailyStatsAttention).mockResolvedValue(noWrites as never);
     vi.mocked(syncHomeFactionMembershipAndSessions).mockResolvedValue(noWrites as never);
+    vi.mocked(retryMissingMemberDiscordLinks).mockResolvedValue({
+      ...noWrites, details: { fetched: 0, linked: 0, skipped: 0, failed: 0 },
+    });
     vi.mocked(syncMissingRankedWarReports).mockResolvedValue({ writeOperations: 0 } as never);
     vi.mocked(refreshMemberAchievementSummariesIfStale).mockResolvedValue(noWrites as never);
     vi.mocked(reconcileXanaxCompetitionRollover).mockResolvedValue(noWrites as never);
@@ -133,6 +139,18 @@ describe("scheduled maintenance task logging", () => {
     await runScheduledMaintenance(env);
 
     expect(retentionTask(statements)?.args.slice(5, 8)).toEqual(["success", 1, 3]);
+  });
+
+  it("retries missing Discord links after roster sync and logs the batch outcome", async () => {
+    const { env, statements } = testDatabase();
+    const details = { fetched: 5, linked: 3, skipped: 1, failed: 1 };
+    vi.mocked(retryMissingMemberDiscordLinks).mockResolvedValue({ writeStatements: 4, changedRows: 8, details });
+    vi.mocked(cleanupRetaliationMessages).mockResolvedValue(0);
+    await runScheduledMaintenance(env);
+    expect(retryMissingMemberDiscordLinks).toHaveBeenCalledWith(env);
+    expect(syncHomeFactionMembershipAndSessions).toHaveBeenCalledBefore(vi.mocked(retryMissingMemberDiscordLinks));
+    const task = statements.find(s => s.args[2] === "missing Discord links");
+    expect(task?.args.slice(5, 9)).toEqual(["success", 4, 8, JSON.stringify(details)]);
   });
 });
 
