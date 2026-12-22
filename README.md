@@ -59,6 +59,27 @@ It adds the reporting view without changing existing ownership. The new worker's
 first ingestion run releases legacy event ownership while preserving raw attacks
 and event history. Apply the worker and dashboard changes together.
 
+## Updating Pot returns
+
+From the repository root, run the importer with Python 3.10 or newer and the
+collector's latest cumulative CSV export.
+
+```powershell
+python scripts/import_pot_results.py "C:\Users\Dara\Downloads\Pot-results-latest.csv"
+```
+
+For separate batches, pass all CSV paths in the same command. Matching sequence
+numbers from the same collector count once. The importer checks that the export
+covers the previous history and reports conflicting rows before replacing the
+dataset. Keep the raw exports for future imports.
+
+The command updates `dashboard/src/assets/pot-returns/report.json`. It refits
+the Gaussian bandwidth by leave-one-round-out cross-validation and updates the
+charts, date range, and peak position. Commit the generated JSON and publish the
+dashboard through its usual deployment process. The report contains aggregate
+results and a history checksum. Winner names and scoreboard snapshots stay in
+the original CSVs.
+
 ## Stack
 
 - Cloudflare Workers
