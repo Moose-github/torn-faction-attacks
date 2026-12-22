@@ -79,7 +79,11 @@
 }
 
 .pot-plot { margin: 0 0 20px; min-width: 0; }
-.pot-plot + .pot-plot { border-top: 1px solid var(--border-soft); padding-top: 18px; }
+.pot-chart-panel > :is(.pot-plot, .pot-probabilities) + :is(.pot-plot, .pot-probabilities) {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 18px;
+}
+.pot-probabilities .pot-chart-canvas { height: clamp(155px, 20cqw, 210px); }
 .pot-plot figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; align-items: baseline; }
 .pot-plot h3 { margin: 0; font-size: 1rem; color: var(--text-heading); }
 .pot-plot figcaption span { font-size: 0.82rem; color: var(--text-muted); }

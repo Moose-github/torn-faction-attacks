@@ -57,7 +57,10 @@ export default function PotReturns() {
       <section className="panel pot-chart-panel">
         <PotChart metric="net" position={position} onSelect={select} />
         <PotChart metric="finishes" position={position} onSelect={select} />
-        <PotChart metric="chance" position={position} onSelect={select} />
+        <section className="pot-probabilities" aria-label="Reach and win chance by deposit position">
+          <PotChart metric="observedReach" position={position} onSelect={select} />
+          <PotChart metric="chance" position={position} onSelect={select} />
+        </section>
         <PotChart metric="roi" position={position} onSelect={select} />
         <PotChart metric="detail" position={position} onSelect={select} />
         <p>Move the slider, type a position or select a point on a chart. Shading marks positions reached by fewer than 50 rounds. Counts are observed. The model multiplies fitted reach probability by expected net items per deposit, including zero for games that finish early. Each target assumes one deposit at most. The estimated win chance divides smoothed endings at a position by smoothed rounds reaching it. The Gaussian fit uses a bandwidth of {bandwidth.toFixed(2)} items, chosen by cross-validation. ROI equals position × win probability − 1. The sample has {continuityBreaks} breaks in scoreboard continuity.</p>
