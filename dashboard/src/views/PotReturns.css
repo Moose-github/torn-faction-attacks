@@ -2,6 +2,7 @@
   --pot-positive: #0e8278;
   --pot-negative: #b9512f;
   --pot-fit: #bb540f;
+  --pot-secondary: #475569;
   display: grid;
   gap: 16px;
   container-type: inline-size;
@@ -11,7 +12,11 @@
   --pot-positive: #4cc4b5;
   --pot-negative: #ee8865;
   --pot-fit: #ffb164;
+  --pot-secondary: #c1cddd;
 }
+
+.pot-breakdown h3 { margin: 0; font-size: 1.125rem; color: var(--text-heading); }
+.pot-breakdown p { max-width: 72ch; margin: 0.65rem 0 0; color: var(--text-main); font-size: 1rem; line-height: 1.6; }
 
 .pot-controls {
   position: sticky;
@@ -23,23 +28,33 @@
 
 .pot-metrics {
   display: grid;
-  grid-template-columns: auto repeat(4, 1fr);
-  gap: 12px;
-  align-items: end;
+  grid-template-columns: auto repeat(4, minmax(0, 1fr));
+  gap: 4px 18px;
+}
+
+.pot-metrics > div {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  align-items: baseline;
 }
 
 .pot-metrics label,
 .pot-metrics span {
   display: block;
-  margin-bottom: 4px;
-  color: var(--text-muted);
-  font-size: 0.82rem;
+  align-self: end;
+  color: var(--pot-secondary);
+  font-size: 0.9375rem;
+  font-weight: 550;
+  line-height: 1.35;
 }
 
 .pot-metrics strong {
   display: block;
-  font-size: clamp(1.05rem, 2.5cqw, 1.5rem);
+  font-size: clamp(1.2rem, 2.5cqw, 1.5rem);
+  line-height: 1.3;
 }
+.pot-metrics small { color: var(--pot-secondary); font-size: 0.875rem; }
 
 .pot-gain { color: #08745b; }
 .pot-loss { color: #ae392e; }
@@ -70,11 +85,10 @@
   accent-color: var(--accent);
 }
 
-.pot-controls p,
-.pot-chart-panel p {
+.pot-controls p {
   margin: 0;
-  color: var(--text-muted);
-  font-size: 0.875rem;
+  color: var(--pot-secondary);
+  font-size: 0.9375rem;
   line-height: 1.5;
 }
 
@@ -85,20 +99,26 @@
 }
 .pot-probabilities .pot-chart-canvas { height: clamp(155px, 20cqw, 210px); }
 .pot-plot figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; align-items: baseline; }
-.pot-plot h3 { margin: 0; font-size: 1rem; color: var(--text-heading); }
-.pot-plot figcaption span { font-size: 0.82rem; color: var(--text-muted); }
+.pot-plot h3 { margin: 0; font-size: 1.125rem; color: var(--text-heading); line-height: 1.4; }
+.pot-plot figcaption span { font-size: 0.9375rem; color: var(--pot-secondary); line-height: 1.5; }
+.pot-shading-note { margin: 0; border-top: 1px solid var(--border-soft); padding-top: 14px; font-size: 1rem; line-height: 1.5; color: var(--pot-secondary); }
+.pot-chart-canvas .recharts-default-tooltip { max-width: min(32ch, 65cqw); white-space: normal !important; line-height: 1.45; }
 .pot-fit-key::before { content: ""; display: inline-block; vertical-align: middle; width: 18px; border-top: 3px solid var(--pot-fit); margin-right: 6px; }
 .pot-chart-canvas { height: clamp(200px, 30cqw, 290px); cursor: crosshair; }
-.pot-plot-detail .pot-chart-canvas { height: 170px; }
 
-@container (max-width: 660px) {
-  .pot-metrics { grid-template-columns: auto 1fr 1fr; }
-  .pot-metrics > :first-child { grid-row: span 2; }
+@container (max-width: 800px) {
+  .pot-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pot-metrics > :first-child { grid-column: 1 / -1; grid-row: auto; display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .pot-metrics label { align-self: center; }
 }
 
-@container (max-width: 400px) {
-  .pot-metrics { grid-template-columns: repeat(2, 1fr); gap: 6px 12px; }
-  .pot-metrics > :first-child { grid-area: auto / span 2; display: flex; align-items: center; gap: 10px; }
+@container (max-width: 560px) {
+  .pot-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
+  .pot-metrics > div { grid-row: span 2; }
+  .pot-metrics > div:nth-child(2), .pot-metrics > div:nth-child(3) { grid-row: span 3; margin-bottom: 6px; }
+  .pot-metrics > div:first-child { grid-row: auto; }
+  .pot-controls { position: static; }
+  .pot-plot figcaption { flex-direction: column; align-items: flex-start; }
 }
 
 @media (max-height: 510px) {
