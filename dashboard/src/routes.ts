@@ -13,6 +13,7 @@ export type AppView =
   | "arrestScout"
   | "recruitment"
   | "halloweenProfit"
+  | "potReturns"
   | "bookStrategy"
   | "statEnhancerRange"
   | "meritsSimulator"
@@ -43,6 +44,7 @@ export const PAGE_PATHS: Record<Exclude<AppView, "war">, string> = {
   arrestScout: "/arrest-scout",
   recruitment: "/recruitment",
   halloweenProfit: "/halloween",
+  potReturns: "/pot-returns",
   bookStrategy: "/book-strategy",
   statEnhancerRange: "/stat-enhancer-range",
   meritsSimulator: "/merits-simulator",

@@ -1,5 +1,5 @@
 import React from "react";
-import { Ghost, CalendarClock, ChevronDown, ChevronRight, TrendingUp, Swords, Beaker, Award, Users } from "lucide-react";
+import { Coins, Ghost, CalendarClock, ChevronDown, ChevronRight, TrendingUp, Swords, Beaker, Award, Users } from "lucide-react";
 import { WarSummary, WarType } from "../api";
 import { useChainWatchLive } from "../hooks/ChainWatchLiveProvider";
 import { EmptyState } from "./Common";
@@ -69,7 +69,7 @@ export function Sidebar({
   });
   const membersActive = view === "members" || view === "lifestyle";
   const recordedWarsActive = view === "war";
-  const miscellaneousActive = view === "miscellaneous" || view === "recruitment" || view === "warResearchResults" || (view === "chainWatchSchedule" && chainWatchInMiscellaneous) || view === "tradeScout" || view === "arrestScout" || view === "halloweenProfit" || view === "bookStrategy" || view === "statEnhancerRange" || view === "meritsSimulator" || view === "stockInvestments";
+  const miscellaneousActive = view === "miscellaneous" || view === "recruitment" || view === "warResearchResults" || (view === "chainWatchSchedule" && chainWatchInMiscellaneous) || view === "tradeScout" || view === "arrestScout" || view === "halloweenProfit" || view === "potReturns" || view === "bookStrategy" || view === "statEnhancerRange" || view === "meritsSimulator" || view === "stockInvestments";
   const adminActive = view === "warPayouts" || view === "stockMarketStatus" || view === "factionArmory" || view === "admin";
   const recordedWarsOpen = !(collapsedGroups.recordedWars ?? false);
 
@@ -231,6 +231,12 @@ export function Sidebar({
           icon={<Ghost size={18} />}
           label="Halloween Profit"
           onClick={() => onViewChange("halloweenProfit")}
+        />
+        <SidebarLink
+          active={view === "potReturns"}
+          icon={<Coins size={18} />}
+          label="Pot returns"
+          onClick={() => onViewChange("potReturns")}
         />
         <SidebarLink
           active={view === "statEnhancerRange"}

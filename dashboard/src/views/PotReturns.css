@@ -1,0 +1,116 @@
+.pot-returns {
+  display: grid;
+  gap: 16px;
+  container-type: inline-size;
+}
+
+.pot-controls {
+  position: sticky;
+  top: 8px;
+  z-index: 2;
+  background: var(--panel-bg-solid);
+  font-variant-numeric: tabular-nums;
+}
+
+.pot-metrics {
+  display: grid;
+  grid-template-columns: auto repeat(4, 1fr);
+  gap: 12px;
+  align-items: end;
+}
+
+.pot-metrics label,
+.pot-metrics span {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.pot-metrics strong {
+  display: block;
+  font-size: clamp(1.05rem, 2.5cqw, 1.5rem);
+}
+
+.pot-gain { color: #08745b; }
+.pot-loss { color: #ae392e; }
+:root[data-theme="dark"] .pot-gain { color: #83dfbd; }
+:root[data-theme="dark"] .pot-loss { color: #ffa69c; }
+
+.pot-stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pot-stepper input {
+  width: 3.5rem;
+  height: var(--control-height);
+  border: 1px solid var(--border-solid);
+  border-radius: var(--radius-sm);
+  background: var(--panel-muted-bg);
+  color: var(--text-main);
+  font: inherit;
+  text-align: center;
+}
+
+.pot-controls input[type="range"] {
+  display: block;
+  width: 100%;
+  margin: 12px 0 8px;
+  accent-color: var(--accent);
+}
+
+.pot-controls p,
+.pot-chart-panel p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.pot-chart-panel figure {
+  position: relative;
+  margin: 0 0 12px;
+  cursor: crosshair;
+}
+
+.pot-chart-panel img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.pot-marker {
+  position: absolute;
+  pointer-events: none;
+  border-left: 2px dotted #112f4399;
+  transform: translateX(-1px);
+}
+
+.pot-marker::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  border: 3px solid #112f43;
+  border-radius: 100%;
+}
+
+@container (max-width: 660px) {
+  .pot-metrics { grid-template-columns: auto 1fr 1fr; }
+  .pot-metrics > :first-child { grid-row: span 2; }
+}
+
+@container (max-width: 400px) {
+  .pot-metrics { grid-template-columns: repeat(2, 1fr); gap: 6px 12px; }
+  .pot-metrics > :first-child { grid-area: auto / span 2; display: flex; align-items: center; gap: 10px; }
+}
+
+@media (max-height: 510px) {
+  .pot-controls { position: static; }
+}
+
+@media print {
+  .pot-controls { display: none; }
+  .pot-marker { display: none; }
+}

@@ -118,6 +118,7 @@ const BookStrategy = React.lazy(() =>
 const HalloweenProfit = React.lazy(() =>
   import("../views/HalloweenProfit").then((module) => ({ default: module.HalloweenProfit })),
 );
+const PotReturns = React.lazy(() => import("../views/PotReturns"));
 const StatEnhancerRange = React.lazy(() =>
   import("../views/StatEnhancerRange").then((module) => ({ default: module.StatEnhancerRange })),
 );
@@ -866,6 +867,10 @@ function AppContents() {
           ) : view === "halloweenProfit" ? (
             <LazyPage>
               <HalloweenProfit />
+            </LazyPage>
+          ) : view === "potReturns" ? (
+            <LazyPage>
+              <PotReturns />
             </LazyPage>
           ) : view === "statEnhancerRange" ? (
             <LazyPage>
