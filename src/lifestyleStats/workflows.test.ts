@@ -226,7 +226,7 @@ describe("lifestyle stats workflows", () => {
       await refreshDailyMemberLifestyleStats(env, { limit: 40, useLock: true });
 
       expect(completionWrites(db).map((call) => call.params[1])).toEqual([timestampForDailyPoll("2026-10-24")]);
-      expect(mocks.refreshMemberAchievementSummaries).toHaveBeenCalledExactlyOnceWith(env, "2026-10-24");
+      expect(mocks.refreshMemberAchievementSummaries).toHaveBeenCalledExactlyOnceWith(env);
     });
   });
 

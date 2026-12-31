@@ -200,7 +200,7 @@ describe("achievements after repairs", () => {
     expect(achievementRebuilds).toBe(0);
   });
 
-  it("moves Xanax achievements to the day the daily import completes", async () => {
+  it("moves Xanax achievements to the completed day and keeps gym on today after the daily import", async () => {
     const bobTotal = xantaken(2, 1) + 2;
     db.prepare(`UPDATE member_lifestyle_stat_snapshots SET personal_ready = 0, fully_ready = 0, xantaken = NULL, personal_captured_at = NULL
       WHERE member_id = 2 AND snapshot_date = ?`).run(day(1));
@@ -210,7 +210,7 @@ describe("achievements after repairs", () => {
 
     await expect(refreshDailyMemberLifestyleStats(env)).resolves.toMatchObject({ refreshed: 1 });
 
-    expect(sourceDates()).toMatchObject({ xanax_yesterday: day(1), xanax_average_7d: day(1) });
+    expect(sourceDates()).toMatchObject(latestDates());
     expect(xanaxYesterday()).toEqual([["Bob", 4], ["Alice", 3]]);
   });
 });

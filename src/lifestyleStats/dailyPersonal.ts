@@ -197,7 +197,9 @@ export async function refreshDailyMemberLifestyleStats(
   const snapshotDate = utcDateKey(refreshAt);
   await writeLifestyleSnapshotForDate(env, snapshotDate, { freshAfter: refreshAt });
   if (await markDailyLifestyleRefreshCompleteIfDone(env, activeDates, targetSnapshotDate)) {
-    await refreshMemberAchievementSummaries(env, targetSnapshotDate);
+    // Each metric uses its own latest complete date: gym stats are saved under
+    // today's date, a day ahead of personal stats.
+    await refreshMemberAchievementSummaries(env);
   }
   await bumpMemberLifestyleCacheVersion(env);
 
