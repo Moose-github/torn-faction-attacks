@@ -436,11 +436,15 @@ Manage Roles and Manage Nicknames and place it above the roles and members it ma
 In **Admin → Discord → Verification**, review the role matches and save
 to enable the command. Leader and Co-leader come first, then positions with the most
 Torn permissions. The initial draft matches unique role names. Saved settings
-use Discord IDs. Linked guests receive a nickname update only. Home faction
+use Discord IDs. Linked guests never receive roles, only a nickname update. Home faction
 members also receive the member role and up to 20 additional roles for their position.
 The bot treats the selected roles as managed by verification, including roles
 members already hold. Turning on cleanup removes obsolete managed roles when a
-member next verifies.
+member next verifies. Roles under **Never remove these roles** can still be added
+for a matching position but are never removed, even when someone leaves the faction.
+**Strip roles from non-faction members** removes every other role, including ones
+given by hand, when `/verify` finds someone outside the faction. Administrator and
+integration roles are left alone, and nobody is checked until `/verify` runs for them.
 
 Use `/verify` for your own account. Discord administrators can use
 `/verify user:@member`. Both use the target's official Torn link, share a 30-second

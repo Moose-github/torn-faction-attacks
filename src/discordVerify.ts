@@ -84,14 +84,19 @@ async function syncMember(env: Env, target: string, settings: VerificationSettin
   const current = new Set(member.roles);
   const previous: string[] = JSON.parse(claim.managed_roles_json);
   const managed = new Set([...verificationRoleIds(settings), ...previous]);
+  const protectedRoles = new Set(settings.protectedRoleIds);
   const failures: string[] = [];
   const removed: string[] = [];
   const failedRoles: string[] = [];
   const retained = new Set([...managed].filter(id => current.has(id)));
   const add = [...desired].filter(id => !current.has(id));
-  const remove = settings.removeObsolete ? [...retained].filter(id => !desired.has(id)) : [];
-  const roles = identity.home || remove.length ? await readGuildRoles(env) : [];
+  const strip = settings.stripNonMembers && !identity.home;
+  const outdated = strip || settings.removeObsolete ? [...retained] : [];
+  const roles = identity.home || strip || outdated.length ? await readGuildRoles(env) : [];
   const available = new Map(roles.filter(role => !role.unavailableForVerification).map(role => [role.id, role.name]));
+  // Integration and Administrator roles can't be protected on the dashboard, so stripping leaves them alone.
+  const others = strip ? [...current].filter(id => available.has(id)) : [];
+  const remove = [...new Set([...outdated, ...others])].filter(id => !desired.has(id) && !protectedRoles.has(id));
   const roleName = (id: string) => available.get(id) ?? id;
 
   // Leave time for the reply and stop issuing mutations before the claim expires.
@@ -115,9 +120,10 @@ async function syncMember(env: Env, target: string, settings: VerificationSettin
 
   // Remember roles across mapping edits and interrupted Discord requests. Re-read
   // Discord on every retry and use individual role endpoints to protect other roles.
+  // Protected roles are left out so a later settings change can't remove them by history.
   let recorded = claim.managed_roles_json;
   const remember = async (ids: string[]) => {
-    const next = JSON.stringify(ids.sort());
+    const next = JSON.stringify(ids.filter(id => !protectedRoles.has(id)).sort());
     if (next === recorded) return;
     const saved = await env.DB.prepare(`UPDATE discord_verification_members SET managed_roles_json = ?
       WHERE guild_id = ? AND discord_user_id = ? AND retry_at = ? RETURNING retry_at`)

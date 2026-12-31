@@ -5,7 +5,11 @@ export type VerificationSettings = {
   memberRoleId: string;
   rename: boolean;
   removeObsolete: boolean;
+  /** Remove every role the bot can, not just verification roles, from people outside the faction. */
+  stripNonMembers: boolean;
   positions: PositionRoles[];
+  /** Roles /verify may add but never removes. */
+  protectedRoleIds: string[];
 };
 
 export type VerificationConfig = {
@@ -63,9 +67,11 @@ export function verificationDraft(config: VerificationConfig, roles: DiscordMent
     memberRoleId: match("Member"),
     rename: true,
     removeObsolete: true,
+    stripNonMembers: false,
     positions: Object.entries(initialRoles).map(([position, name]) => ({
       position, roleIds: [match(name)].filter(Boolean),
     })),
+    protectedRoleIds: [],
   };
   const positions = new Map(settings.positions.map(row => [positionKey(row.position), row]));
   for (const position of config.rosterPositions) {
@@ -73,7 +79,13 @@ export function verificationDraft(config: VerificationConfig, roles: DiscordMent
     if (key && !positions.has(key)) positions.set(key, { position, roleIds: [] });
   }
   return {
-    settings: { ...settings, positions: [...positions.values()].sort(comparePositions(config.positionPermissions)) },
+    settings: {
+      ...settings,
+      // The dashboard can deploy before the Worker that fills these in.
+      stripNonMembers: settings.stripNonMembers ?? false,
+      protectedRoleIds: settings.protectedRoleIds ?? [],
+      positions: [...positions.values()].sort(comparePositions(config.positionPermissions)),
+    },
     unmatched: [...new Set(unmatched)],
   };
 }

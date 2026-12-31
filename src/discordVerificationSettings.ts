@@ -7,9 +7,11 @@ import { fetchTrackedTornJson } from "./external/torn";
 import type { Env } from "./types";
 import { json } from "./utils";
 
-// Older dashboards also sent a role for every linked account.
-function currentSettings({ memberRoleId, rename, removeObsolete, positions }: VerificationSettings): VerificationSettings {
-  return { memberRoleId, rename, removeObsolete, positions };
+// Older settings also have a role for every linked account, and lack the newer options.
+function currentSettings({
+  memberRoleId, rename, removeObsolete, stripNonMembers = false, positions, protectedRoleIds = [],
+}: VerificationSettings): VerificationSettings {
+  return { memberRoleId, rename, removeObsolete, stripNonMembers, positions, protectedRoleIds };
 }
 
 export async function readVerificationSettings(env: Env) {
@@ -55,16 +57,21 @@ export async function getVerificationConfig(env: Env) {
   return json({ ok: true, ...config, rosterPositions: roster.results.map(row => row.position), positionPermissions });
 }
 
+function validRoleIds(value: unknown, memberRoleId: string) {
+  return Array.isArray(value) && value.length <= 20 && new Set(value).size === value.length &&
+    value.every(id => typeof id === "string" && id !== memberRoleId);
+}
+
 function validSettings(value: unknown): value is VerificationSettings {
   if (!isRecord(value) || typeof value.rename !== "boolean" || typeof value.removeObsolete !== "boolean" ||
+      typeof (value.stripNonMembers ?? false) !== "boolean" ||
       typeof value.memberRoleId !== "string" || !Array.isArray(value.positions) ||
-      value.positions.length > 500) return false;
+      value.positions.length > 500 || !validRoleIds(value.protectedRoleIds ?? [], value.memberRoleId)) return false;
 
   const seen = new Set<string>();
   for (const row of value.positions) {
     if (!isRecord(row) || typeof row.position !== "string" || !row.position.trim() || row.position.length > 100 ||
-        !Array.isArray(row.roleIds) || row.roleIds.length > 20 || new Set(row.roleIds).size !== row.roleIds.length ||
-        row.roleIds.some(id => typeof id !== "string" || id === value.memberRoleId)) return false;
+        !validRoleIds(row.roleIds, value.memberRoleId)) return false;
     const key = positionKey(row.position);
     if (seen.has(key)) return false;
     seen.add(key);
@@ -73,10 +80,11 @@ function validSettings(value: unknown): value is VerificationSettings {
 }
 
 export async function saveVerificationConfig(request: Request, env: Env) {
-  const { settings, revision } = await readJsonObject(request);
-  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0 || !validSettings(settings)) {
-    return json({ ok: false, error: "Choose a faction member role and up to 20 different additional roles per position." }, 400);
+  const { settings: submitted, revision } = await readJsonObject(request);
+  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0 || !validSettings(submitted)) {
+    return json({ ok: false, error: "Choose a faction member role, and up to 20 different other roles per position or protected list." }, 400);
   }
+  const settings = currentSettings(submitted);
   let allowed: Set<string>;
   try {
     const roles = await readGuildRoles(env);
@@ -84,12 +92,12 @@ export async function saveVerificationConfig(request: Request, env: Env) {
   } catch {
     return json({ ok: false, error: "Unable to check Discord roles. Refresh roles and try again." }, 502);
   }
-  if (verificationRoleIds(settings).some(id => !allowed.has(id))) {
+  if ([...verificationRoleIds(settings), ...settings.protectedRoleIds].some(id => !allowed.has(id))) {
     return json({ ok: false, error: "A role is unavailable for verification. Refresh roles and check the selections." }, 400);
   }
 
   const guild = env.DISCORD_GUILD_ID;
-  const encoded = JSON.stringify(currentSettings(settings));
+  const encoded = JSON.stringify(settings);
   const saved = revision === 0
     ? await env.DB.prepare(`INSERT INTO discord_verification_settings (guild_id, revision, settings_json)
         VALUES (?, 1, ?) ON CONFLICT DO NOTHING RETURNING revision`).bind(guild, encoded).first()

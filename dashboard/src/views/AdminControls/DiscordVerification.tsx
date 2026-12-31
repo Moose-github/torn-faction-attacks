@@ -12,10 +12,11 @@ type RolePickerProps = {
   roles: DiscordMentionRole[];
   ids: string[];
   single?: boolean;
+  emptyLabel?: string;
   onChange: (ids: string[]) => void;
 };
 
-function RolePicker({ label, roles, ids, single, onChange }: RolePickerProps) {
+function RolePicker({ label, roles, ids, single, emptyLabel = "Unassigned", onChange }: RolePickerProps) {
   const [open, setOpen] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const toggle = React.useRef<HTMLButtonElement>(null);
@@ -44,7 +45,7 @@ function RolePicker({ label, roles, ids, single, onChange }: RolePickerProps) {
   }}>
     <button type="button" ref={toggle} className={ids.length ? undefined : "unassigned"} aria-label={`Choose roles for ${label}`} aria-expanded={open}
       onClick={() => open ? close() : setOpen(true)}>
-      <span>{ids.length ? names.map((name, index) => name ? `@${name}` : `Unavailable (${ids[index]})`).join(", ") : "Unassigned"}</span>
+      <span>{ids.length ? names.map((name, index) => name ? `@${name}` : `Unavailable (${ids[index]})`).join(", ") : emptyLabel}</span>
       <ChevronDown size={15} aria-hidden />
     </button>
     {open && <div className="verify-options">
@@ -102,9 +103,9 @@ export function DiscordVerification({ mentions }: { mentions: ReturnType<typeof 
   const roleError = mentions.error || mentions.data?.roles_error;
   const initial = config && verificationDraft(config, roles);
   const settings = draft ?? initial?.settings;
-  const missing = settings && verificationRoleIds(settings).some(id => !roles.some(role => role.id === id));
+  const missing = settings && [...verificationRoleIds(settings), ...settings.protectedRoleIds].some(id => !roles.some(role => role.id === id));
   const additional = roles.filter(role => role.id !== settings?.memberRoleId);
-  const conflict = settings?.positions.some(row => row.roleIds.includes(settings.memberRoleId));
+  const conflict = settings && [...settings.positions.flatMap(row => row.roleIds), ...settings.protectedRoleIds].includes(settings.memberRoleId);
 
   function update(changes: Partial<VerificationSettings>) {
     if (!settings) return;
@@ -146,6 +147,8 @@ export function DiscordVerification({ mentions }: { mentions: ReturnType<typeof 
         Rename users to Username [User_ID]</label>
       <label><input type="checkbox" checked={settings.removeObsolete} onChange={event => update({ removeObsolete: event.target.checked })} />
         Remove outdated verification roles when reverifying</label>
+      <label><input type="checkbox" checked={settings.stripNonMembers} onChange={event => update({ stripNonMembers: event.target.checked })} />
+        Strip roles from non-faction members</label>
       {!config.revision && <p>Review and save these roles to enable verification.</p>}
       {!!initial?.unmatched.length && !draft && !mentions.loading && !roleError &&
         <p className="admin-mention-error">No unique role match for {initial.unmatched.join(", ")}. Choose roles manually.</p>}
@@ -159,6 +162,11 @@ export function DiscordVerification({ mentions }: { mentions: ReturnType<typeof 
           })} /></td>
         </tr>)}</tbody>
       </table>
+      <div className="verify-base">Never remove these roles
+        <p>The bot can still add these for a matching position. It won't remove them, even if someone leaves the faction.</p>
+        <RolePicker label="never remove" roles={additional} ids={settings.protectedRoleIds} emptyLabel="None"
+          onChange={protectedRoleIds => update({ protectedRoleIds })} />
+      </div>
       {!roleError && !mentions.loading && (missing || conflict) &&
         <p role="alert" className="admin-mention-error">Choose a faction member role and clear unavailable or conflicting selections.</p>}
       <div className="verify-actions">

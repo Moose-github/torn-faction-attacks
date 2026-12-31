@@ -17,8 +17,9 @@ const roles = ["Verified", "Member", "Faction Cat", "Prospect", "Unrelated", "Ne
   id: String(200000 + index), name, position: index + 1,
 }));
 const defaults = {
-  memberRoleId: "200001", rename: true, removeObsolete: true,
+  memberRoleId: "200001", rename: true, removeObsolete: true, stripNonMembers: false,
   positions: [{ position: "BadAss", roleIds: ["200002"] }, { position: "Prospect", roleIds: ["200003"] }],
+  protectedRoleIds: [],
 };
 let db, changes, discordRoles, nickname, failRole, rateLimits;
 function identity(id = caller, faction = { id: 8803, position: "BadAss" }) {
@@ -97,6 +98,11 @@ describe("verification settings", () => {
     }, roles);
     expect(draft.settings.positions.map(row => row.position)).toEqual(expected);
   });
+  it("fills in options missing from an older Worker's settings", () => {
+    const { protectedRoleIds: _roles, stripNonMembers: _strip, ...settings } = defaults;
+    expect(verificationDraft({ revision: 1, settings, rosterPositions: [] }, roles).settings)
+      .toMatchObject({ stripNonMembers: false, protectedRoleIds: [] });
+  });
   it("counts Torn permissions with the server key and still loads when Torn fails", async () => {
     db.env.TORN_API_KEY = "fixture-key";
     fetchTrackedTornJson.mockResolvedValueOnce({ positions: [
@@ -117,6 +123,72 @@ describe("verification settings", () => {
   });
   it.each(["111111", "200002", "300000", "300001", "999999"])("rejects invalid member role %s", async memberRoleId => {
     expect((await save({ ...defaults, memberRoleId }, 1)).status).toBe(400);
+  });
+});
+
+describe("protected roles", () => {
+  it.each([
+    ["the member role", ["200001"]], ["an unknown role", ["999999"]],
+    ["duplicates", ["200002", "200002"]], ["a non-list", "200002"],
+  ])("rejects %s", async (_name, protectedRoleIds) => {
+    expect((await save({ ...defaults, protectedRoleIds }, 1)).status).toBe(400);
+  });
+  it("keeps protected roles through position changes, leaving and later settings changes", async () => {
+    await save({ ...defaults, protectedRoleIds: ["200002"] }, 1);
+    expect(await verify()).toContain("Faction Cat");
+    expect([...discordRoles]).toEqual(["200004", "200001", "200002"]);
+    db.setNow(1900000031);
+    fetchTrackedTornResponse.mockResolvedValueOnce(Response.json(identity(caller, { id: 8803, position: "Prospect" })));
+    await verify();
+    expect([...discordRoles]).toEqual(["200004", "200001", "200002", "200003"]);
+    db.setNow(1900000062);
+    fetchTrackedTornResponse.mockResolvedValueOnce(Response.json(identity(caller, null)));
+    await verify();
+    expect([...discordRoles]).toEqual(["200004", "200002"]);
+    await save({ ...defaults, positions: [] }, 2);
+    db.setNow(1900000093);
+    fetchTrackedTornResponse.mockResolvedValueOnce(Response.json(identity(caller, null)));
+    await verify();
+    expect([...discordRoles]).toEqual(["200004", "200002"]);
+  });
+});
+
+describe("stripping non-faction members", () => {
+  const held = ["200001", "200002", "200003", "200004", "300000", "300001"];
+  const strip = { ...defaults, removeObsolete: false, stripNonMembers: true, protectedRoleIds: ["200003"] };
+  beforeEach(() => { discordRoles = new Set(held); });
+
+  it.each([["no faction", null], ["another faction", { id: 9999, position: "BadAss" }]])(
+    "removes every role except protected, Administrator and integration roles for %s", async (_name, faction) => {
+      await save(strip, 1);
+      fetchTrackedTornResponse.mockResolvedValueOnce(Response.json(identity(caller, faction)));
+      const content = await verify();
+      expect([...discordRoles]).toEqual(["200003", "300000", "300001"]);
+      expect(content).toContain("**Removed** · Member, Faction Cat, Unrelated");
+      expect(content).not.toContain("Could not");
+    });
+  it("leaves other roles alone when switched off", async () => {
+    fetchTrackedTornResponse.mockResolvedValueOnce(Response.json(identity(caller, null)));
+    await verify();
+    expect([...discordRoles]).toEqual(["200004", "300000", "300001"]);
+  });
+  it("never strips faction members", async () => {
+    await save(strip, 1);
+    await verify();
+    expect([...discordRoles]).toEqual(held);
+  });
+  it.each([
+    ["an unlinked account", { error: { code: 6, error: "Incorrect ID" } }],
+    ["missing faction details", { ...identity(), faction: undefined }],
+    ["mismatched faction details", { ...identity(), faction: null }],
+  ])("changes nothing for %s", async (_name, body) => {
+    await save(strip, 1);
+    fetchTrackedTornResponse.mockResolvedValueOnce(Response.json(body));
+    await verify();
+    expect(changes).toEqual([]);
+  });
+  it("rejects an invalid option", async () => {
+    expect((await save({ ...defaults, stripNonMembers: "yes" }, 1)).status).toBe(400);
   });
 });
 
@@ -146,7 +218,7 @@ describe("manual verification", () => {
     expect(changes).toEqual([[target, "PATCH", "Tester [42]"]]);
   });
   it("only changes a guest's nickname even with a legacy verified role setting", async () => {
-    const legacy = { ...defaults, verifiedRoleId: "200000" };
+    const { protectedRoleIds: _roles, stripNonMembers: _strip, ...legacy } = { ...defaults, verifiedRoleId: "200000" };
     db.sqlite.prepare("UPDATE discord_verification_settings SET settings_json = ?").run(JSON.stringify(legacy));
     expect((await (await getVerificationConfig(db.env)).json()).settings).toEqual(defaults);
     fetchTrackedTornResponse.mockResolvedValueOnce(Response.json(identity(caller, { id: 2, position: "BadAss" })));

@@ -31,6 +31,7 @@
 }
 .verify-base { max-width: 32rem; font-weight: 700; }
 .verify-base .verify-picker { margin-top: 6px; }
+.verify-base p { margin-top: 4px; color: var(--text-muted); font-weight: 400; }
 .admin-verification table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; }
 .admin-verification th, .admin-verification td {
   padding: 7px 10px;
