@@ -20,7 +20,7 @@ const defaults = {
   memberRoleId: "200001", rename: true, removeObsolete: true,
   positions: [{ position: "BadAss", roleIds: ["200002"] }, { position: "Prospect", roleIds: ["200003"] }],
 };
-let db, changes, discordRoles, nickname, failRole;
+let db, changes, discordRoles, nickname, failRole, rateLimits;
 function identity(id = caller, faction = { id: 8803, position: "BadAss" }) {
   return { profile: { id: 42, name: "Tester", faction_id: faction?.id ?? null },
     discord: { discord_id: id, user_id: 42 }, faction };
@@ -34,7 +34,7 @@ async function verify(options = [], permissions = "0", guild = "111111") {
   const result = await handleVerifiedDiscordInteraction({
     type: 2, guild_id: guild, member: { user: { id: caller }, permissions }, data: { name: "verify", options },
   }, db.env);
-  expect(result.data).toMatchObject({ flags: 64, allowed_mentions: { parse: [] } });
+  expect(result.data).toEqual({ content: expect.any(String), allowed_mentions: { parse: [] } });
   return result.data.content;
 }
 
@@ -48,12 +48,14 @@ beforeEach(async () => {
   discordRoles = new Set(["200004"]);
   nickname = null;
   failRole = null;
+  rateLimits = [];
   vi.stubGlobal("fetch", vi.fn(async (url, init) => {
     if (url.endsWith("/roles")) return Response.json([...roles,
       { id: "300000", name: "Administrator", permissions: "8" }, { id: "300001", name: "Bot", managed: true }]);
     const [, id, role] = url.match(/members\/(\d+)(?:\/roles\/(\d+))?$/);
     if (!init.method) return Response.json({ user: { id }, roles: [...discordRoles], nick: nickname });
     changes.push([id, init.method, role ?? JSON.parse(init.body).nick]);
+    if (rateLimits.length) return new Response(null, { status: 429, headers: { "Retry-After": rateLimits.shift() } });
     if (role === failRole) return new Response(null, { status: 403 });
     if (init.method === "PUT") discordRoles.add(role);
     if (init.method === "DELETE") discordRoles.delete(role);
@@ -144,6 +146,37 @@ describe("manual verification", () => {
     await verify();
     expect([...discordRoles]).toEqual(["200004"]);
   });
+  it("gives administrators instructions for the member they selected", async () => {
+    fetchTrackedTornResponse.mockResolvedValueOnce(Response.json({ error: { code: 6 } }));
+    expect(await verify([{ name: "user", type: 6, value: target }], "8")).toContain(`<@${target}> hasn’t linked`);
+  });
+  it("waits out a short Discord rate limit and retries the same change", async () => {
+    rateLimits = ["0.01"];
+    expect(await verify()).toContain("successful");
+    expect(changes.map(change => change[2])).toEqual(["200001", "200001", "200002", "Tester [42]"]);
+    expect([...discordRoles]).toEqual(["200004", "200001", "200002"]);
+  });
+  it.each([
+    ["the delay exceeds the deadline", ["60"], 1],
+    ["the retry is also limited", ["0.01", "0.01"], 2],
+  ])("stops role updates without blaming permissions when %s", async (_name, limits, attempts) => {
+    rateLimits = limits;
+    const reply = await verify();
+    expect(reply).toContain("incomplete");
+    expect(reply).toContain("Discord is limiting role updates");
+    expect(reply).not.toContain("permission");
+    expect(changes.map(change => change[2])).toEqual([...Array(attempts).fill("200001"), "Tester [42]"]);
+    db.setNow(1900000031);
+    expect(await verify()).toContain("successful");
+    expect([...discordRoles]).toEqual(["200004", "200001", "200002"]);
+  });
+  it("reports a nickname rate limit separately from nickname permissions", async () => {
+    discordRoles = new Set(["200001", "200002"]);
+    rateLimits = ["60"];
+    const reply = await verify();
+    expect(reply).toContain("Discord is limiting nickname updates");
+    expect(reply).not.toContain("Manage Nicknames");
+  });
   it("respects both toggles and gives an unmapped member only the member role", async () => {
     discordRoles.add("200002");
     await save({ ...defaults, rename: false, removeObsolete: false }, 1);
@@ -152,7 +185,7 @@ describe("manual verification", () => {
     expect(changes).toEqual([[caller, "PUT", "200001"]]);
   });
   it.each([
-    [{ error: { code: 6 } }, "official Discord"],
+    [{ error: { code: 6 } }, "https://discord.com/invite/TVstvww"],
     [{ error: { code: 9 } }, "Try /verify"],
     [identity(target), "Try /verify"],
     [{ ...identity(), faction: undefined }, "Try /verify"],

@@ -39,7 +39,7 @@ describe("Discord interactions", () => {
       });
   });
 
-  it("defers /verify privately and rejects a non-admin target before any lookup", async () => {
+  it("defers /verify publicly and rejects a non-admin target before any lookup", async () => {
     const signed = await signedDiscordRequest({
       type: 2, guild_id: "111111", application_id: "app", token: "token",
       member: { user: { id: "222222" }, permissions: "0" },
@@ -51,7 +51,7 @@ describe("Discord interactions", () => {
       const response = await handleDiscordInteractions(signed.request, {
         DISCORD_PUBLIC_KEY: signed.publicKeyHex, DISCORD_GUILD_ID: "111111",
       } as Env, { waitUntil: (task: Promise<unknown>) => tasks.push(task) } as unknown as ExecutionContext);
-      expect(await response?.json()).toEqual({ type: 5, data: { flags: 64 } });
+      expect(await response?.json()).toEqual({ type: 5 });
       await Promise.all(tasks);
       expect(reply).toHaveBeenCalledOnce();
       expect(reply).toHaveBeenCalledWith("https://discord.com/api/v10/webhooks/app/token/messages/@original",

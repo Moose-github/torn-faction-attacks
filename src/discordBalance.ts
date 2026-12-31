@@ -3,7 +3,7 @@ import { HOME_FACTION_ID, TORN_FACTION_API_BASE_URL } from "./constants";
 import { DISCORD_COMMAND_NAMES } from "./discordCommands";
 import type { DiscordInteraction, DiscordInteractionResponse } from "./discordInteractions";
 import { ExternalApiError } from "./external/http";
-import { finishPrivateReply } from "./external/discord";
+import { finishDeferredReply } from "./external/discord";
 import { fetchTrackedTornJson } from "./external/torn";
 import type { Env } from "./types";
 
@@ -69,7 +69,7 @@ export async function balanceResponse(interaction: DiscordInteraction, env: Env)
 
 export async function completeDeferredBalanceInteraction(interaction: DiscordInteraction, env: Env): Promise<void> {
   const response = await balanceResponse(interaction, env);
-  await finishPrivateReply(interaction, response, "balance");
+  await finishDeferredReply(interaction, response, "balance");
 }
 
 function privateReply(content: string): DiscordInteractionResponse {

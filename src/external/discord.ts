@@ -3,10 +3,10 @@ import { assertExternalResponseOk, ExternalApiError, fetchExternal, readExternal
 
 const DISCORD_API_BASE_URL = "https://discord.com/api/v10";
 
-export async function finishPrivateReply(interaction: DiscordInteraction, response: DiscordInteractionResponse, command: string) {
+export async function finishDeferredReply(interaction: DiscordInteraction, response: DiscordInteractionResponse, command: string) {
   const { flags: _flags, ...data } = response.data ?? {};
   try {
-    // Editing the original reply preserves its initial ephemeral flag.
+    // Editing the original reply preserves whether it was deferred as public or private.
     const result = await fetchExternal(
       discordApiUrl(`/webhooks/${interaction.application_id}/${interaction.token}/messages/@original`),
       { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) },

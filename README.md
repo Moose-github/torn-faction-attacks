@@ -443,7 +443,8 @@ member next verifies.
 
 Use `/verify` for your own account. Discord administrators can use
 `/verify user:@member`. Both use the target's official Torn link, share a 30-second
-cooldown per target and reply privately. The command runs only on request.
+cooldown per target and reply in the channel without pinging anyone. The command
+runs only on request.
 
 ## Discord: `/bal`
 

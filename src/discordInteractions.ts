@@ -4,7 +4,7 @@ import { completeDeferredWatchInteraction, deferredWatchResponse, handleWatchInt
 import { DISCORD_COMMAND_NAMES, DISCORD_COMPONENT_IDS } from "./discordCommands";
 import { balanceResponse, completeDeferredBalanceInteraction, isBalanceInteraction } from "./discordBalance";
 import { verifyResponse } from "./discordVerify";
-import { finishPrivateReply } from "./external/discord";
+import { finishDeferredReply } from "./external/discord";
 import { completeDeferredWarMeInteraction, isWarMeInteraction, warMeResponse } from "./discordWarStats";
 import {
   DISCORD_ALERTS,
@@ -225,8 +225,8 @@ export async function handleDiscordInteractions(request: Request, env: Env, ctx?
   try {
     if (ctx && interaction.application_id && interaction.token && interaction.type === DISCORD_INTERACTION_APPLICATION_COMMAND &&
         interaction.data?.name === DISCORD_COMMAND_NAMES.verify) {
-      ctx.waitUntil(verifyResponse(interaction, env).then(response => finishPrivateReply(interaction, response, "verify")));
-      return json({ type: 5, data: { flags: DISCORD_FLAG_EPHEMERAL } });
+      ctx.waitUntil(verifyResponse(interaction, env).then(response => finishDeferredReply(interaction, response, "verify")));
+      return json({ type: 5 });
     }
     if (ctx && interaction.application_id && interaction.token && isBalanceInteraction(interaction)) {
       ctx.waitUntil(completeDeferredBalanceInteraction(interaction, env));
