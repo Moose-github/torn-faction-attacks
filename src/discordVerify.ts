@@ -64,15 +64,13 @@ async function syncMember(env: Env, target: string, settings: VerificationSettin
   const path = `/guilds/${env.DISCORD_GUILD_ID}/members/${target}`;
   const url = `https://discord.com/api/v10${path}`;
   const headers = { Authorization: `Bot ${token}` };
-  const [member, roles] = await Promise.all([
-    fetchExternalJson<{ user: { id: string; bot?: boolean }; roles: string[]; nick?: string }>("Discord", url, { headers }, timeout),
-    readGuildRoles(env),
-  ]);
+  const member = await fetchExternalJson<{ user: { id: string; bot?: boolean }; roles: string[]; nick?: string }>(
+    "Discord", url, { headers }, timeout,
+  );
   if (member.user?.id !== target || member.user.bot || !Array.isArray(member.roles)) {
     return "Choose a human member of this Discord server.";
   }
-  const available = new Map(roles.filter(role => !role.unavailableForVerification).map(role => [role.id, role.name]));
-  const desired = new Set([settings.verifiedRoleId]);
+  const desired = new Set<string>();
   if (identity.home) {
     desired.add(settings.memberRoleId);
     const mapping = settings.positions.find(row => positionKey(row.position) === positionKey(identity.position));
@@ -83,12 +81,14 @@ async function syncMember(env: Env, target: string, settings: VerificationSettin
   const previous: string[] = JSON.parse(claim.managed_roles_json);
   const managed = new Set([...verificationRoleIds(settings), ...previous]);
   const failures: string[] = [];
-  const roleName = (id: string) => available.get(id) ?? id;
   const removed: string[] = [];
   const failedRoles: string[] = [];
   const retained = new Set([...managed].filter(id => current.has(id)));
   const add = [...desired].filter(id => !current.has(id));
   const remove = settings.removeObsolete ? [...retained].filter(id => !desired.has(id)) : [];
+  const roles = identity.home || remove.length ? await readGuildRoles(env) : [];
+  const available = new Map(roles.filter(role => !role.unavailableForVerification).map(role => [role.id, role.name]));
+  const roleName = (id: string) => available.get(id) ?? id;
 
   // Leave time for the private reply and stop issuing mutations before the claim expires.
   function mutationTimeout() {

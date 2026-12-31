@@ -102,9 +102,8 @@ export function DiscordVerification({ mentions }: { mentions: ReturnType<typeof 
   const initial = config && verificationDraft(config, roles);
   const settings = draft ?? initial?.settings;
   const missing = settings && verificationRoleIds(settings).some(id => !roles.some(role => role.id === id));
-  const duplicate = settings && settings.verifiedRoleId === settings.memberRoleId;
-  const additional = roles.filter(role => role.id !== settings?.verifiedRoleId && role.id !== settings?.memberRoleId);
-  const conflict = settings?.positions.some(row => row.roleIds.some(id => !additional.some(role => role.id === id)));
+  const additional = roles.filter(role => role.id !== settings?.memberRoleId);
+  const conflict = settings?.positions.some(row => row.roleIds.includes(settings.memberRoleId));
 
   function update(changes: Partial<VerificationSettings>) {
     if (!settings) return;
@@ -140,11 +139,9 @@ export function DiscordVerification({ mentions }: { mentions: ReturnType<typeof 
     {roleError && <p className="admin-mention-error" role="alert">{roleError}</p>}
     {busy && !config && <p>Loading settings…</p>}
     {settings && config && <fieldset disabled={busy || mentions.loading || !!roleError}>
-      <div className="verify-base">
-        <div>Verified users<RolePicker label="verified users" roles={roles} single ids={[settings.verifiedRoleId].filter(Boolean)}
-          onChange={ids => update({ verifiedRoleId: ids[0] ?? "" })} /></div>
-        <div>Faction members<RolePicker label="faction members" roles={roles} single ids={[settings.memberRoleId].filter(Boolean)}
-          onChange={ids => update({ memberRoleId: ids[0] ?? "" })} /></div>
+      <div className="verify-base">Faction members
+        <RolePicker label="faction members" roles={roles} single ids={[settings.memberRoleId].filter(Boolean)}
+          onChange={ids => update({ memberRoleId: ids[0] ?? "" })} />
       </div>
       <label><input type="checkbox" checked={settings.rename} onChange={event => update({ rename: event.target.checked })} />
         Rename users to Username [User_ID]</label>
@@ -162,10 +159,10 @@ export function DiscordVerification({ mentions }: { mentions: ReturnType<typeof 
           })} /></td>
         </tr>)}</tbody>
       </table>
-      {!roleError && !mentions.loading && (missing || duplicate || conflict) &&
-        <p role="alert" className="admin-mention-error">Choose distinct base roles and clear unavailable or conflicting selections.</p>}
+      {!roleError && !mentions.loading && (missing || conflict) &&
+        <p role="alert" className="admin-mention-error">Choose a faction member role and clear unavailable or conflicting selections.</p>}
       <div className="verify-actions">
-        <button type="button" className="admin-button primary" disabled={missing || duplicate || conflict || (!draft && !!config.revision)}
+        <button type="button" className="admin-button primary" disabled={missing || conflict || (!draft && !!config.revision)}
           onClick={() => void save()}>{busy ? "Saving…" : "Save changes"}</button>
         {notice && <span role="status">{notice}</span>}
       </div>

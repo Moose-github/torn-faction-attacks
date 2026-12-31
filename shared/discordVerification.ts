@@ -2,7 +2,6 @@ import type { DiscordMentionRole } from "./discordAlertMentions";
 
 export type PositionRoles = { position: string; roleIds: string[] };
 export type VerificationSettings = {
-  verifiedRoleId: string;
   memberRoleId: string;
   rename: boolean;
   removeObsolete: boolean;
@@ -51,7 +50,6 @@ export function verificationDraft(config: VerificationConfig, roles: DiscordMent
     return "";
   }
   const settings = config.settings ?? {
-    verifiedRoleId: match("Verified"),
     memberRoleId: match("Member"),
     rename: true,
     removeObsolete: true,
@@ -71,5 +69,5 @@ export function verificationDraft(config: VerificationConfig, roles: DiscordMent
 }
 
 export function verificationRoleIds(settings: VerificationSettings): string[] {
-  return [settings.verifiedRoleId, settings.memberRoleId, ...settings.positions.flatMap(row => row.roleIds)];
+  return [settings.memberRoleId, ...settings.positions.flatMap(row => row.roleIds)];
 }

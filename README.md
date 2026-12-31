@@ -435,7 +435,8 @@ Manage Roles and Manage Nicknames and place it above the roles and members it ma
 
 In **Admin Controls → Discord → Verification**, review the role matches and save
 to enable the command. The initial draft matches unique role names. Saved settings
-use Discord IDs. Each faction position accepts up to 20 additional roles.
+use Discord IDs. Linked guests receive a nickname update only. Home faction
+members also receive the member role and up to 20 additional roles for their position.
 The bot treats the selected roles as managed by verification, including roles
 members already hold. Turning on cleanup removes obsolete managed roles when a
 member next verifies.

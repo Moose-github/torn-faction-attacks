@@ -5,11 +5,16 @@ import { readGuildRoles } from "./discordMentionSettings";
 import type { Env } from "./types";
 import { json } from "./utils";
 
+// Older dashboards also sent a role for every linked account.
+function currentSettings({ memberRoleId, rename, removeObsolete, positions }: VerificationSettings): VerificationSettings {
+  return { memberRoleId, rename, removeObsolete, positions };
+}
+
 export async function readVerificationSettings(env: Env) {
   const row = await env.DB.prepare(`
     SELECT revision, settings_json FROM discord_verification_settings WHERE guild_id = ?
   `).bind(env.DISCORD_GUILD_ID).first<{ revision: number; settings_json: string }>();
-  const settings: VerificationSettings | null = row ? JSON.parse(row.settings_json) : null;
+  const settings = row ? currentSettings(JSON.parse(row.settings_json)) : null;
   return { revision: row?.revision ?? 0, settings };
 }
 
@@ -27,15 +32,14 @@ export async function getVerificationConfig(env: Env) {
 
 function validSettings(value: unknown): value is VerificationSettings {
   if (!isRecord(value) || typeof value.rename !== "boolean" || typeof value.removeObsolete !== "boolean" ||
-      typeof value.verifiedRoleId !== "string" || typeof value.memberRoleId !== "string" ||
-      value.verifiedRoleId === value.memberRoleId || !Array.isArray(value.positions) ||
+      typeof value.memberRoleId !== "string" || !Array.isArray(value.positions) ||
       value.positions.length > 500) return false;
 
   const seen = new Set<string>();
   for (const row of value.positions) {
     if (!isRecord(row) || typeof row.position !== "string" || !row.position.trim() || row.position.length > 100 ||
         !Array.isArray(row.roleIds) || row.roleIds.length > 20 || new Set(row.roleIds).size !== row.roleIds.length ||
-        row.roleIds.some(id => typeof id !== "string" || id === value.verifiedRoleId || id === value.memberRoleId)) return false;
+        row.roleIds.some(id => typeof id !== "string" || id === value.memberRoleId)) return false;
     const key = positionKey(row.position);
     if (seen.has(key)) return false;
     seen.add(key);
@@ -46,7 +50,7 @@ function validSettings(value: unknown): value is VerificationSettings {
 export async function saveVerificationConfig(request: Request, env: Env) {
   const { settings, revision } = await readJsonObject(request);
   if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0 || !validSettings(settings)) {
-    return json({ ok: false, error: "Choose distinct base roles and up to 20 additional roles per position." }, 400);
+    return json({ ok: false, error: "Choose a faction member role and up to 20 different additional roles per position." }, 400);
   }
   let allowed: Set<string>;
   try {
@@ -60,7 +64,7 @@ export async function saveVerificationConfig(request: Request, env: Env) {
   }
 
   const guild = env.DISCORD_GUILD_ID;
-  const encoded = JSON.stringify(settings);
+  const encoded = JSON.stringify(currentSettings(settings));
   const saved = revision === 0
     ? await env.DB.prepare(`INSERT INTO discord_verification_settings (guild_id, revision, settings_json)
         VALUES (?, 1, ?) ON CONFLICT DO NOTHING RETURNING revision`).bind(guild, encoded).first()

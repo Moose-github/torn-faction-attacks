@@ -17,7 +17,7 @@ const roles = ["Verified", "Member", "Faction Cat", "Prospect", "Unrelated", "Ne
   id: String(200000 + index), name, position: index + 1,
 }));
 const defaults = {
-  verifiedRoleId: "200000", memberRoleId: "200001", rename: true, removeObsolete: true,
+  memberRoleId: "200001", rename: true, removeObsolete: true,
   positions: [{ position: "BadAss", roleIds: ["200002"] }, { position: "Prospect", roleIds: ["200003"] }],
 };
 let db, changes, discordRoles, nickname, failRole;
@@ -69,11 +69,13 @@ describe("verification settings", () => {
   it("seeds all 19 positions once, preserves empty mappings and adds current positions", async () => {
     const config = await (await getVerificationConfig(db.env)).json();
     expect(config.rosterPositions).toEqual(["New position"]);
-    const draft = verificationDraft({ ...config, settings: null }, roles);
+    const draft = verificationDraft({ ...config, settings: null }, roles.slice(1));
     expect(draft.settings.positions).toHaveLength(20);
     expect(draft.settings.positions.filter(row => row.roleIds.includes("200002"))).toHaveLength(4);
     expect(draft.unmatched).toContain("Safety Razor");
-    expect(verificationDraft({ ...config, settings: null }, [...roles, roles[0]]).settings.verifiedRoleId).toBe("");
+    expect(draft.unmatched).not.toContain("Verified");
+    expect(draft.settings).not.toHaveProperty("verifiedRoleId");
+    expect(verificationDraft({ ...config, settings: null }, [...roles, roles[1]]).settings.memberRoleId).toBe("");
     expect((await save({ ...defaults, positions: [{ position: "Prospect", roleIds: [] }] }, 1)).status).toBe(200);
     expect((await save(defaults, 1)).status).toBe(409);
     const refreshed = await (await getVerificationConfig(db.env)).json();
@@ -81,7 +83,7 @@ describe("verification settings", () => {
       { position: "New position", roleIds: [] }, { position: "Prospect", roleIds: [] },
     ]);
   });
-  it.each(["111111", "200000", "300000", "300001", "999999"])("rejects invalid member role %s", async memberRoleId => {
+  it.each(["111111", "200002", "300000", "300001", "999999"])("rejects invalid member role %s", async memberRoleId => {
     expect((await save({ ...defaults, memberRoleId }, 1)).status).toBe(400);
   });
 });
@@ -96,7 +98,7 @@ describe("manual verification", () => {
     expect(url.searchParams.get("id")).toBe(caller);
     expect(url.searchParams.get("selections")).toBe("profile,discord,faction");
     expect(nickname).toBe("Tester [42]");
-    expect([...discordRoles]).toEqual(["200004", "200000", "200001", "200002"]);
+    expect([...discordRoles]).toEqual(["200004", "200001", "200002"]);
     db.setNow(1900000030);
     changes = [];
     expect(await verify()).toContain("successful");
@@ -109,7 +111,22 @@ describe("manual verification", () => {
     expect(fetchTrackedTornResponse).not.toHaveBeenCalled();
     fetchTrackedTornResponse.mockResolvedValueOnce(Response.json(identity(target, null)));
     expect(await verify(option, "8")).toContain("successful");
-    expect(changes).toEqual([[target, "PUT", "200000"], [target, "PATCH", "Tester [42]"]]);
+    expect(changes).toEqual([[target, "PATCH", "Tester [42]"]]);
+  });
+  it("only changes a guest's nickname even with a legacy verified role setting", async () => {
+    const legacy = { ...defaults, verifiedRoleId: "200000" };
+    db.sqlite.prepare("UPDATE discord_verification_settings SET settings_json = ?").run(JSON.stringify(legacy));
+    expect((await (await getVerificationConfig(db.env)).json()).settings).toEqual(defaults);
+    fetchTrackedTornResponse.mockResolvedValueOnce(Response.json(identity(caller, { id: 2, position: "BadAss" })));
+    vi.mocked(fetch).mockClear();
+    const reply = await verify();
+    expect(reply).toContain("Tester [42]");
+    expect(reply).not.toContain("Roles");
+    expect(changes).toEqual([[caller, "PATCH", "Tester [42]"]]);
+    expect(fetch.mock.calls.some(([url]) => url.endsWith("/roles"))).toBe(false);
+    expect((await save(legacy, 1)).status).toBe(200);
+    const row = db.sqlite.prepare("SELECT settings_json FROM discord_verification_settings").get();
+    expect(JSON.parse(row.settings_json)).toEqual(defaults);
   });
   it("removes retired mappings after a change, including after a failed assignment", async () => {
     failRole = "200002";
@@ -121,18 +138,18 @@ describe("manual verification", () => {
     await save({ ...defaults, positions: [{ position: "badass", roleIds: ["200003", "200005"] }] }, 1);
     db.setNow(1900000062);
     await verify();
-    expect([...discordRoles]).toEqual(["200004", "200000", "200001", "200003", "200005"]);
+    expect([...discordRoles]).toEqual(["200004", "200001", "200003", "200005"]);
     db.setNow(1900000093);
     fetchTrackedTornResponse.mockResolvedValueOnce(Response.json(identity(caller, { id: 2, position: "BadAss" })));
     await verify();
-    expect([...discordRoles]).toEqual(["200004", "200000"]);
+    expect([...discordRoles]).toEqual(["200004"]);
   });
-  it("respects both toggles and gives an unmapped member the base roles", async () => {
+  it("respects both toggles and gives an unmapped member only the member role", async () => {
     discordRoles.add("200002");
     await save({ ...defaults, rename: false, removeObsolete: false }, 1);
     fetchTrackedTornResponse.mockResolvedValueOnce(Response.json(identity(caller, { id: 8803, position: "New" })));
     await verify();
-    expect(changes).toEqual([[caller, "PUT", "200000"], [caller, "PUT", "200001"]]);
+    expect(changes).toEqual([[caller, "PUT", "200001"]]);
   });
   it.each([
     [{ error: { code: 6 } }, "official Discord"],

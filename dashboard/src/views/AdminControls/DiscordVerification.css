@@ -37,7 +37,7 @@
   height: 16px;
   flex-shrink: 0;
 }
-.verify-base { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; font-weight: 700; }
+.verify-base { max-width: 32rem; font-weight: 700; }
 .verify-base .verify-picker { margin-top: 6px; }
 .admin-verification table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; }
 .admin-verification th, .admin-verification td {
@@ -70,7 +70,6 @@
 .verify-options input[type="search"] { width: 100%; min-width: 0; margin-bottom: 10px; }
 .verify-options label { cursor: pointer; }
 @media (max-width: 640px) {
-  .verify-base { grid-template-columns: minmax(0, 1fr); }
   .admin-verification th, .admin-verification td { padding-inline: 4px; }
   .admin-verification th:first-child { width: 32%; }
 }
