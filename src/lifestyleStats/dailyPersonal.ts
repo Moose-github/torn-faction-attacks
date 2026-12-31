@@ -25,7 +25,6 @@ import {
   EXPIRED_PERSONAL_STATS_MAX_ATTEMPTS,
   EXPIRED_PERSONAL_STATS_RETRY_LIMIT,
   LIFESTYLE_STAT_KEYS,
-  MISSING_DONATOR_DAYS_ERROR_CODE,
   MISSING_PERSONALSTATS_BUCKET_ERROR_CODE,
   OLD_PERSONALSTATS_BUCKET_ERROR_CODE,
   PERSONALSTATS_BUCKET_MISMATCH_ERROR_CODE,
@@ -592,10 +591,8 @@ export function personalStatsDataQualityError(
   targetSnapshotDate: string | undefined,
   options: { allowBucketLag?: boolean } = {},
 ): string | null {
-  if (stats.daysbeendonator === null) {
-    return `${MISSING_DONATOR_DAYS_ERROR_CODE}: daysbeendonator was not returned`;
-  }
-
+  // Torn leaves out stats a member has never had, including daysbeendonator for
+  // members who have never been donators, so only a missing date is an error.
   if (!targetSnapshotDate) {
     return null;
   }
@@ -763,7 +760,7 @@ function extractLifestyleStats(
     setLifestyleStat(stats, name, stat.value, stat.timestamp);
   }
 
-  stats.personalstats_bucket_date = personalStatsBucketDate(stats, options.requestedAt);
+  stats.personalstats_bucket_date = personalStatsBucketDate(stats, options.requestedAt, nowSeconds());
   stats.personalstats_requested_at = options.requestedAt;
   stats.personalstats_key_source = options.keySource;
 

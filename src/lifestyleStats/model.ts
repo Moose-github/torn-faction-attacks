@@ -30,6 +30,9 @@ export const DAILY_LIFESTYLE_REFRESH_LIMIT = 40;
 export const EXPIRED_PERSONAL_STATS_RETRY_LIMIT = 5;
 // Retries an expired day gets before it stops taking an older-day retry slot.
 export const EXPIRED_PERSONAL_STATS_MAX_ATTEMPTS = 5;
+// When a day leaves the active retry window. Torn has been seen correcting late
+// member snapshots up to about 48h after the day started.
+export const PERSONAL_STATS_SETTLED_AFTER_DAY_START_SECONDS = 72 * 60 * 60;
 export const DAILY_LIFESTYLE_COMPLETE_STATE_NAME = "member_personal_stats_recent_daily";
 export const DAILY_GYM_COMPLETE_STATE_NAME = "member_gym_stats_current_daily";
 export const DAILY_GYM_LOCK_STATE_NAME = "member_gym_stats_current_daily_lock";
@@ -40,6 +43,7 @@ export const DAILY_LIFESTYLE_LOCK_SECONDS = 75;
 export const DAILY_LIFESTYLE_LOCK_STATE_NAME = "member_personal_stats_recent_daily_lock";
 export const OLD_PERSONALSTATS_BUCKET_ERROR_CODE = "OLD_PERSONALSTATS_BUCKET";
 export const MISSING_PERSONALSTATS_BUCKET_ERROR_CODE = "MISSING_PERSONALSTATS_BUCKET";
+// No longer raised; still classifies saved issues and acceptances.
 export const MISSING_DONATOR_DAYS_ERROR_CODE = "MISSING_DONATOR_DAYS";
 export const RETRY_EXPIRED_PERSONALSTATS_ERROR_CODE = "RETRY_EXPIRED_PERSONALSTATS";
 export const PERSONALSTATS_BUCKET_MISMATCH_ERROR_CODE = "PERSONALSTATS_BUCKET_MISMATCH";

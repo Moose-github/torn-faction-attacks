@@ -67,19 +67,37 @@ describe("lifestyle stats date helpers", () => {
 describe("personal stats bucket date", () => {
   const day = (date: string) => timestampForDailyPoll(date);
   const requestedAt = day("2026-10-23");
+  const now = requestedAt + 24 * 3600 + 600;
 
   it("uses daysbeendonator for donators on the requested day", () => {
     expect(personalStatsBucketDate({
       daysbeendonator_timestamp: day("2026-10-23"),
       useractivity_timestamp: day("2026-10-23"),
-    }, requestedAt)).toBe("2026-10-23");
+    }, requestedAt, now)).toBe("2026-10-23");
   });
 
   it("keeps a donator's previous day while Torn catches up, even if timeplayed is newer", () => {
     expect(personalStatsBucketDate({
       daysbeendonator_timestamp: day("2026-10-22"),
       useractivity_timestamp: day("2026-10-23"),
-    }, requestedAt)).toBe("2026-10-22");
+    }, requestedAt, now)).toBe("2026-10-22");
+  });
+
+  it("accepts the first day of a donator lapse once Torn has settled", () => {
+    // Tacenda: donator status lapsed for 2026-11-23 only.
+    const lapsed = {
+      daysbeendonator_timestamp: day("2026-10-22"),
+      useractivity_timestamp: day("2026-10-23"),
+    };
+    expect(personalStatsBucketDate(lapsed, requestedAt, requestedAt + 72 * 3600 - 1)).toBe("2026-10-22");
+    expect(personalStatsBucketDate(lapsed, requestedAt, requestedAt + 72 * 3600)).toBe("2026-10-23");
+  });
+
+  it("still rejects a settled day Torn has no snapshot for", () => {
+    expect(personalStatsBucketDate({
+      daysbeendonator_timestamp: day("2026-10-22"),
+      useractivity_timestamp: day("2026-10-22"),
+    }, requestedAt, requestedAt + 30 * 86_400)).toBe("2026-10-22");
   });
 
   it("falls back to timeplayed when donator days stopped moving", () => {
@@ -87,36 +105,36 @@ describe("personal stats bucket date", () => {
     expect(personalStatsBucketDate({
       daysbeendonator_timestamp: day("2025-08-07"),
       useractivity_timestamp: day("2026-10-23"),
-    }, requestedAt)).toBe("2026-10-23");
+    }, requestedAt, now)).toBe("2026-10-23");
     // JjDja: a short lapse two days back.
     expect(personalStatsBucketDate({
       daysbeendonator_timestamp: day("2026-10-21"),
       useractivity_timestamp: day("2026-10-23"),
-    }, requestedAt)).toBe("2026-10-23");
+    }, requestedAt, now)).toBe("2026-10-23");
   });
 
   it("reports an idle non-donator's last active day", () => {
     expect(personalStatsBucketDate({
       daysbeendonator_timestamp: day("2025-08-07"),
       useractivity_timestamp: day("2026-10-20"),
-    }, requestedAt)).toBe("2026-10-20");
+    }, requestedAt, now)).toBe("2026-10-20");
   });
 
   it("handles members who were never donators", () => {
     expect(personalStatsBucketDate({
       daysbeendonator_timestamp: null,
       useractivity_timestamp: day("2026-10-23"),
-    }, requestedAt)).toBe("2026-10-23");
+    }, requestedAt, now)).toBe("2026-10-23");
     expect(personalStatsBucketDate({
       daysbeendonator_timestamp: null,
       useractivity_timestamp: null,
-    }, requestedAt)).toBeNull();
+    }, requestedAt, now)).toBeNull();
   });
 
   it("keeps the donator day when no date was requested", () => {
     expect(personalStatsBucketDate({
       daysbeendonator_timestamp: day("2025-08-07"),
       useractivity_timestamp: day("2026-10-23"),
-    }, null)).toBe("2025-08-07");
+    }, null, now)).toBe("2025-08-07");
   });
 });

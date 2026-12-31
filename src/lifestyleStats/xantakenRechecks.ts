@@ -789,7 +789,7 @@ function extractTimedLifestyleStats(
   for (const [name, stat] of Object.entries(source)) {
     setLifestyleStat(stats, name, stat.value, stat.timestamp);
   }
-  stats.personalstats_bucket_date = personalStatsBucketDate(stats, options.requestedAt);
+  stats.personalstats_bucket_date = personalStatsBucketDate(stats, options.requestedAt, nowSeconds());
   stats.personalstats_requested_at = options.requestedAt;
   stats.personalstats_key_source = options.keySource;
   return stats;

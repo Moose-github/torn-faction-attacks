@@ -269,6 +269,21 @@ describe("lifestyle stats workflows", () => {
     expect(personalStatsDataQualityError(stats, "2026-10-23")).toBeNull();
   });
 
+  it("accepts a member who has never been a donator", async () => {
+    const { daysbeendonator: _neverReturned, ...response } = personalStatsResponse("2026-10-23");
+    mocks.fetchTornPersonalStatsWithTimestamps.mockResolvedValue(response);
+    const env = { DB: new TestD1Database(() => null) } as unknown as Env;
+
+    const stats = await fetchMemberPersonalStats(env, 101, {
+      requestedAt: timestampForDailyPoll("2026-10-23"),
+      apiKey: "key",
+      keySource: "key_pool:test",
+    });
+
+    expect(stats).toMatchObject({ daysbeendonator: null, xantaken: 10, personalstats_bucket_date: "2026-10-23" });
+    expect(personalStatsDataQualityError(stats, "2026-10-23")).toBeNull();
+  });
+
   it("skips stale repair buckets and later unavailable repair items", async () => {
     const job = repairJob({
       calls_per_minute_per_key: 3,

@@ -70,10 +70,18 @@ describe("daily personal stats key pool routing", () => {
     expect(writes).toContainEqual(["retry_expired", "PERSONALSTATS_BUCKET_MISMATCH: requested 2026-09-10, received 2026-09-09", 1, 101, "2026-09-10"]);
   });
 
+  it("leaves a never-donator pending when Torn returns an older day", async () => {
+    const writes: unknown[][] = [];
+    mocks.runWithTornKeyPool.mockResolvedValue({ result: { daysbeendonator: null, personalstats_bucket_date: "2026-09-18" } });
+    const result = await refreshMemberLifestyleStats(collectionEnv(writes), { homeMembersSynced: true, activeDates: ["2026-09-18", "2026-09-19"] });
+    expect(result).toEqual({ considered: 1, refreshed: 0, pending: 1, failed: 0 });
+    expect(writes).toContainEqual(["pending", "PERSONALSTATS_BUCKET_MISMATCH: requested 2026-09-19, received 2026-09-18", 0, 101, "2026-09-19"]);
+  });
+
   it.each([
-    { daysbeendonator: null, personalstats_bucket_date: "2026-09-18", code: "MISSING_DONATOR_DAYS" },
+    { daysbeendonator: null, personalstats_bucket_date: null, code: "MISSING_PERSONALSTATS_BUCKET" },
     { daysbeendonator: 100, personalstats_bucket_date: null, code: "MISSING_PERSONALSTATS_BUCKET" },
-  ])("leaves an incomplete snapshot pending: $code", async ({ code, ...stats }) => {
+  ])("leaves an undated snapshot pending (donator days: $daysbeendonator)", async ({ code, ...stats }) => {
     const writes: unknown[][] = [];
     mocks.runWithTornKeyPool.mockResolvedValue({ result: stats });
     const result = await refreshMemberLifestyleStats(collectionEnv(writes), { homeMembersSynced: true, activeDates: ["2026-09-18", "2026-09-19"] });

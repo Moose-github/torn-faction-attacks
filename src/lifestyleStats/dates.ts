@@ -1,6 +1,7 @@
 import {
   DAILY_REFRESH_AFTER_UTC_HOUR,
   DAILY_REFRESH_AFTER_UTC_MINUTE,
+  PERSONAL_STATS_SETTLED_AFTER_DAY_START_SECONDS,
   type TimedLifestyleStats,
 } from "./model";
 
@@ -55,14 +56,25 @@ export function timestampForDailyPoll(date: string): number {
  * donators, so it is the requested day or, before Torn catches up, the day
  * before. Anything older means the member was not a donator on that day, so
  * fall back to timeplayed, which moves on every day they play.
+ *
+ * On the first day of a donator lapse daysbeendonator is also dated the day
+ * before, for good. Once Torn has had time to catch up, a timeplayed dated the
+ * requested day shows the snapshot is that day's.
  */
 export function personalStatsBucketDate(
   stats: Pick<TimedLifestyleStats, "daysbeendonator_timestamp" | "useractivity_timestamp">,
   requestedAt: number | null,
+  now: number,
 ): string | null {
   const donatorDate = stats.daysbeendonator_timestamp ? utcDateKey(stats.daysbeendonator_timestamp) : null;
+  const activityDate = stats.useractivity_timestamp ? utcDateKey(stats.useractivity_timestamp) : null;
   if (requestedAt === null) {
     return donatorDate;
+  }
+
+  const settled = now >= requestedAt + PERSONAL_STATS_SETTLED_AFTER_DAY_START_SECONDS;
+  if (settled && activityDate === utcDateKey(requestedAt)) {
+    return activityDate;
   }
 
   const dayBeforeRequested = utcDateKey(requestedAt - 86_400);
@@ -70,7 +82,7 @@ export function personalStatsBucketDate(
     return donatorDate;
   }
 
-  return stats.useractivity_timestamp ? utcDateKey(stats.useractivity_timestamp) : donatorDate;
+  return activityDate ?? donatorDate;
 }
 
 export function utcDateKey(timestamp: number): string {
