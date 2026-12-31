@@ -426,6 +426,24 @@ removes the corresponding assignment on the next check. Missing links, unavailab
 bot configuration, or failed Discord checks return no assignments without blocking
 ordinary login. These roles are resolved live; no database migration is required.
 
+## Discord verification
+
+Apply migration `0212_create_discord_verification.sql` before deploying the Worker
+and dashboard. Register the updated command list with `npm run discord:commands:guild`
+using the existing Discord bot token, application ID and guild ID. Give the bot
+Manage Roles and Manage Nicknames and place it above the roles and members it manages.
+
+In **Admin Controls → Discord → Verification**, review the role matches and save
+to enable the command. The initial draft matches unique role names. Saved settings
+use Discord IDs. Each faction position accepts up to 20 additional roles.
+The bot treats the selected roles as managed by verification, including roles
+members already hold. Turning on cleanup removes obsolete managed roles when a
+member next verifies.
+
+Use `/verify` for your own account. Discord administrators can use
+`/verify user:@member`. Both use the target's official Torn link, share a 30-second
+cooldown per target and reply privately. The command runs only on request.
+
 ## Discord: `/bal`
 
 In the configured faction Discord server, `/bal` returns an ephemeral reply

@@ -203,6 +203,11 @@ describe("admin routes", () => {
     expect((await routeAdminApi(context))?.status).toBe(200);
     expect(requireAdmin).toHaveBeenCalledOnce(); expect(handler).toHaveBeenCalledOnce();
   });
+  it.each(["GET", "POST"])("requires admin access for %s verification settings", async method => {
+    vi.mocked(requireAdmin).mockResolvedValueOnce(jsonResponse({ ok: false }, 403));
+    const response = await routeAdminApi(routeContext("https://worker.test/api/admin/discord-verification", { method }));
+    expect(response?.status).toBe(403);
+  });
   it.each(["GET", "POST"])("requires admin access for %s alert mention settings", async method => {
     vi.mocked(requireAdmin).mockResolvedValueOnce(jsonResponse({ ok: false }, 403));
     const result = await routeAdminApi(routeContext("https://worker.test/api/admin/discord-alerts/mentions", { method }));

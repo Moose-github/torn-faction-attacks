@@ -1,0 +1,149 @@
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { discordMentionsDatabase } from "../scripts/discord-mentions-test-database.mjs";
+import { verificationDraft } from "../shared/discordVerification";
+import { handleVerifiedDiscordInteraction } from "./discordInteractions";
+import { getVerificationConfig, saveVerificationConfig } from "./discordVerificationSettings";
+import { fetchTrackedTornResponse } from "./external/torn";
+
+vi.mock("./tornKeyPool", () => ({
+  withTornKeyPool: (_env, options) => options.run({ key: "fixture", keySource: "test" }),
+}));
+vi.mock("./external/torn", () => ({ fetchTrackedTornResponse: vi.fn() }));
+
+const caller = "1168319686270795856";
+const target = "1168319686270795857";
+const roles = ["Verified", "Member", "Faction Cat", "Prospect", "Unrelated", "New role"].map((name, index) => ({
+  id: String(200000 + index), name, position: index + 1,
+}));
+const defaults = {
+  verifiedRoleId: "200000", memberRoleId: "200001", rename: true, removeObsolete: true,
+  positions: [{ position: "BadAss", roleIds: ["200002"] }, { position: "Prospect", roleIds: ["200003"] }],
+};
+let db, changes, discordRoles, nickname, failRole;
+function identity(id = caller, faction = { id: 8803, position: "BadAss" }) {
+  return { profile: { id: 42, name: "Tester", faction_id: faction?.id ?? null },
+    discord: { discord_id: id, user_id: 42 }, faction };
+}
+function save(settings = defaults, revision = 0) {
+  return saveVerificationConfig(new Request("https://fixture.test/", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ settings, revision }),
+  }), db.env);
+}
+async function verify(options = [], permissions = "0", guild = "111111") {
+  const result = await handleVerifiedDiscordInteraction({
+    type: 2, guild_id: guild, member: { user: { id: caller }, permissions }, data: { name: "verify", options },
+  }, db.env);
+  expect(result.data).toMatchObject({ flags: 64, allowed_mentions: { parse: [] } });
+  return result.data.content;
+}
+
+beforeEach(async () => {
+  db = discordMentionsDatabase();
+  db.sqlite.exec(readFileSync(new URL("../migrations/0212_create_discord_verification.sql", import.meta.url), "utf8"));
+  db.sqlite.exec(`ALTER TABLE home_faction_members ADD COLUMN faction_id INTEGER DEFAULT 8803;
+    ALTER TABLE home_faction_members ADD COLUMN position TEXT;
+    UPDATE home_faction_members SET position = CASE WHEN is_current THEN 'New position' ELSE 'Former' END;`);
+  changes = [];
+  discordRoles = new Set(["200004"]);
+  nickname = null;
+  failRole = null;
+  vi.stubGlobal("fetch", vi.fn(async (url, init) => {
+    if (url.endsWith("/roles")) return Response.json([...roles,
+      { id: "300000", name: "Administrator", permissions: "8" }, { id: "300001", name: "Bot", managed: true }]);
+    const [, id, role] = url.match(/members\/(\d+)(?:\/roles\/(\d+))?$/);
+    if (!init.method) return Response.json({ user: { id }, roles: [...discordRoles], nick: nickname });
+    changes.push([id, init.method, role ?? JSON.parse(init.body).nick]);
+    if (role === failRole) return new Response(null, { status: 403 });
+    if (init.method === "PUT") discordRoles.add(role);
+    if (init.method === "DELETE") discordRoles.delete(role);
+    if (init.method === "PATCH") nickname = JSON.parse(init.body).nick;
+    return new Response(null, { status: 204 });
+  }));
+  fetchTrackedTornResponse.mockReset().mockImplementation(async () => Response.json(identity()));
+  expect((await save()).status).toBe(200);
+});
+afterEach(() => { db.sqlite.close(); vi.unstubAllGlobals(); });
+
+describe("verification settings", () => {
+  it("seeds all 19 positions once, preserves empty mappings and adds current positions", async () => {
+    const config = await (await getVerificationConfig(db.env)).json();
+    expect(config.rosterPositions).toEqual(["New position"]);
+    const draft = verificationDraft({ ...config, settings: null }, roles);
+    expect(draft.settings.positions).toHaveLength(20);
+    expect(draft.settings.positions.filter(row => row.roleIds.includes("200002"))).toHaveLength(4);
+    expect(draft.unmatched).toContain("Safety Razor");
+    expect(verificationDraft({ ...config, settings: null }, [...roles, roles[0]]).settings.verifiedRoleId).toBe("");
+    expect((await save({ ...defaults, positions: [{ position: "Prospect", roleIds: [] }] }, 1)).status).toBe(200);
+    expect((await save(defaults, 1)).status).toBe(409);
+    const refreshed = await (await getVerificationConfig(db.env)).json();
+    expect(verificationDraft(refreshed, roles).settings.positions).toEqual([
+      { position: "New position", roleIds: [] }, { position: "Prospect", roleIds: [] },
+    ]);
+  });
+  it.each(["111111", "200000", "300000", "300001", "999999"])("rejects invalid member role %s", async memberRoleId => {
+    expect((await save({ ...defaults, memberRoleId }, 1)).status).toBe(400);
+  });
+});
+
+describe("manual verification", () => {
+  it("verifies once across concurrent attempts, renames and replaces only managed roles", async () => {
+    discordRoles.add("200003");
+    const replies = await Promise.all([verify(), verify()]);
+    expect(replies.join(" ")).toContain("30 seconds");
+    expect(fetchTrackedTornResponse).toHaveBeenCalledOnce();
+    const url = fetchTrackedTornResponse.mock.calls[0][1];
+    expect(url.searchParams.get("id")).toBe(caller);
+    expect(url.searchParams.get("selections")).toBe("profile,discord,faction");
+    expect(nickname).toBe("Tester [42]");
+    expect([...discordRoles]).toEqual(["200004", "200000", "200001", "200002"]);
+    db.setNow(1900000030);
+    changes = [];
+    expect(await verify()).toContain("successful");
+    expect(changes).toEqual([]);
+  });
+  it("enforces server and administrator permissions and uses the selected identity", async () => {
+    const option = [{ name: "user", type: 6, value: target }];
+    expect(await verify(option)).toContain("administrators");
+    expect(await verify([], "8", "999999")).toContain("faction Discord");
+    expect(fetchTrackedTornResponse).not.toHaveBeenCalled();
+    fetchTrackedTornResponse.mockResolvedValueOnce(Response.json(identity(target, null)));
+    expect(await verify(option, "8")).toContain("successful");
+    expect(changes).toEqual([[target, "PUT", "200000"], [target, "PATCH", "Tester [42]"]]);
+  });
+  it("removes retired mappings after a change, including after a failed assignment", async () => {
+    failRole = "200002";
+    expect(await verify()).toContain("incomplete");
+    failRole = null;
+    db.setNow(1900000031);
+    await verify();
+    expect(discordRoles.has("200002")).toBe(true);
+    await save({ ...defaults, positions: [{ position: "badass", roleIds: ["200003", "200005"] }] }, 1);
+    db.setNow(1900000062);
+    await verify();
+    expect([...discordRoles]).toEqual(["200004", "200000", "200001", "200003", "200005"]);
+    db.setNow(1900000093);
+    fetchTrackedTornResponse.mockResolvedValueOnce(Response.json(identity(caller, { id: 2, position: "BadAss" })));
+    await verify();
+    expect([...discordRoles]).toEqual(["200004", "200000"]);
+  });
+  it("respects both toggles and gives an unmapped member the base roles", async () => {
+    discordRoles.add("200002");
+    await save({ ...defaults, rename: false, removeObsolete: false }, 1);
+    fetchTrackedTornResponse.mockResolvedValueOnce(Response.json(identity(caller, { id: 8803, position: "New" })));
+    await verify();
+    expect(changes).toEqual([[caller, "PUT", "200000"], [caller, "PUT", "200001"]]);
+  });
+  it.each([
+    [{ error: { code: 6 } }, "official Discord"],
+    [{ error: { code: 9 } }, "Try /verify"],
+    [identity(target), "Try /verify"],
+    [{ ...identity(), faction: undefined }, "Try /verify"],
+    [{ ...identity(), faction: null }, "Try /verify"],
+  ])("leaves roles alone for unresolved identity or membership %j", async (data, message) => {
+    discordRoles.add("200001");
+    fetchTrackedTornResponse.mockResolvedValueOnce(Response.json(data));
+    expect(await verify()).toContain(message);
+    expect(changes).toEqual([]);
+  });
+});

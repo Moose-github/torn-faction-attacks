@@ -2,7 +2,8 @@ import { isRecord } from "./backend/request";
 import { HOME_FACTION_ID, TORN_FACTION_API_BASE_URL } from "./constants";
 import { DISCORD_COMMAND_NAMES } from "./discordCommands";
 import type { DiscordInteraction, DiscordInteractionResponse } from "./discordInteractions";
-import { assertExternalResponseOk, ExternalApiError, fetchExternal } from "./external/http";
+import { ExternalApiError } from "./external/http";
+import { finishPrivateReply } from "./external/discord";
 import { fetchTrackedTornJson } from "./external/torn";
 import type { Env } from "./types";
 
@@ -68,19 +69,7 @@ export async function balanceResponse(interaction: DiscordInteraction, env: Env)
 
 export async function completeDeferredBalanceInteraction(interaction: DiscordInteraction, env: Env): Promise<void> {
   const response = await balanceResponse(interaction, env);
-  const { flags: _flags, ...data } = response.data ?? {};
-  try {
-    // Editing the original reply preserves its initial ephemeral flag.
-    const result = await fetchExternal(
-      `https://discord.com/api/v10/webhooks/${interaction.application_id}/${interaction.token}/messages/@original`,
-      { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) },
-      { timeoutMs: 10_000 },
-    );
-    await assertExternalResponseOk(result, "Discord interaction");
-  } catch (error) {
-    // Transport errors can include the interaction token in the URL.
-    console.error("Unable to complete balance reply", error instanceof ExternalApiError ? error.status : "transport error");
-  }
+  await finishPrivateReply(interaction, response, "balance");
 }
 
 function privateReply(content: string): DiscordInteractionResponse {

@@ -1,6 +1,23 @@
-import { assertExternalResponseOk, fetchExternal, readExternalJson } from "./http";
+import type { DiscordInteraction, DiscordInteractionResponse } from "../discordInteractions";
+import { assertExternalResponseOk, ExternalApiError, fetchExternal, readExternalJson } from "./http";
 
 const DISCORD_API_BASE_URL = "https://discord.com/api/v10";
+
+export async function finishPrivateReply(interaction: DiscordInteraction, response: DiscordInteractionResponse, command: string) {
+  const { flags: _flags, ...data } = response.data ?? {};
+  try {
+    // Editing the original reply preserves its initial ephemeral flag.
+    const result = await fetchExternal(
+      discordApiUrl(`/webhooks/${interaction.application_id}/${interaction.token}/messages/@original`),
+      { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) },
+      { timeoutMs: 10_000 },
+    );
+    await assertExternalResponseOk(result, "Discord interaction");
+  } catch (error) {
+    // Transport errors can include the interaction token in the URL.
+    console.error(`Unable to complete ${command} reply`, error instanceof ExternalApiError ? error.status : "transport error");
+  }
+}
 
 export async function postDiscordBotJsonAndRead<T>(
   botToken: string,

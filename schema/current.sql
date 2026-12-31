@@ -504,6 +504,20 @@ CREATE TABLE enemy_faction_activity_samples (
   PRIMARY KEY (war_id, faction_id, date, interval_index)
 );
 
+CREATE TABLE discord_verification_settings (
+  guild_id TEXT PRIMARY KEY,
+  revision INTEGER NOT NULL,
+  settings_json TEXT NOT NULL
+);
+
+CREATE TABLE discord_verification_members (
+  guild_id TEXT NOT NULL,
+  discord_user_id TEXT NOT NULL,
+  retry_at INTEGER NOT NULL,
+  managed_roles_json TEXT NOT NULL DEFAULT '[]',
+  PRIMARY KEY (guild_id, discord_user_id)
+);
+
 CREATE TABLE home_faction_members (
   member_id INTEGER PRIMARY KEY,
   faction_id INTEGER NOT NULL,

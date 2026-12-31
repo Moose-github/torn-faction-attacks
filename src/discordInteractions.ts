@@ -3,6 +3,8 @@ import { readChainWatchLive } from "./chainWatch";
 import { completeDeferredWatchInteraction, deferredWatchResponse, handleWatchInteraction, isWatchInteraction } from "./chainWatchScheduleDiscord";
 import { DISCORD_COMMAND_NAMES, DISCORD_COMPONENT_IDS } from "./discordCommands";
 import { balanceResponse, completeDeferredBalanceInteraction, isBalanceInteraction } from "./discordBalance";
+import { verifyResponse } from "./discordVerify";
+import { finishPrivateReply } from "./external/discord";
 import { completeDeferredWarMeInteraction, isWarMeInteraction, warMeResponse } from "./discordWarStats";
 import {
   DISCORD_ALERTS,
@@ -221,6 +223,11 @@ export async function handleDiscordInteractions(request: Request, env: Env, ctx?
   }
 
   try {
+    if (ctx && interaction.application_id && interaction.token && interaction.type === DISCORD_INTERACTION_APPLICATION_COMMAND &&
+        interaction.data?.name === DISCORD_COMMAND_NAMES.verify) {
+      ctx.waitUntil(verifyResponse(interaction, env).then(response => finishPrivateReply(interaction, response, "verify")));
+      return json({ type: 5, data: { flags: DISCORD_FLAG_EPHEMERAL } });
+    }
     if (ctx && interaction.application_id && interaction.token && isBalanceInteraction(interaction)) {
       ctx.waitUntil(completeDeferredBalanceInteraction(interaction, env));
       return json({ type: 5, data: { flags: DISCORD_FLAG_EPHEMERAL } });
@@ -318,6 +325,7 @@ async function routeDiscordCommand(
 
   if (isWarMeInteraction(interaction)) return warMeResponse(interaction, env);
   if (isBalanceInteraction(interaction)) return balanceResponse(interaction, env);
+  if (command === DISCORD_COMMAND_NAMES.verify) return verifyResponse(interaction, env);
 
   if (command === DISCORD_COMMAND_NAMES.alerts) {
     return alertsResponse(interaction, subcommand, env);
@@ -533,6 +541,7 @@ function botHelpResponse(): DiscordInteractionResponse {
         title: "Butt Dashboard Bot",
         description: [
           "`/bal` - privately show your faction money balance",
+          "`/verify` - update your Torn nickname and roles. Administrators can select a user.",
           "`/war me` - privately show your ongoing war attacks and respect",
           "`/lookup player_id` - look up a Torn player",
           "`/alerts list` - available alert subscriptions",

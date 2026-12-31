@@ -19,7 +19,9 @@ import type { Env, WarRow } from "./types";
 
 describe("Discord interactions", () => {
   it("registers bot and alert slash commands", () => {
-    expect(discordApplicationCommands().map((command) => command.name)).toEqual(["bal", "war", "chain-watch", "bot", "alerts", "lookup"]);
+    expect(discordApplicationCommands().map((command) => command.name)).toEqual(["bal", "verify", "war", "chain-watch", "bot", "alerts", "lookup"]);
+    expect(discordApplicationCommands().find(command => command.name === "verify"))
+      .toMatchObject({ dm_permission: false, options: [{ name: "user", type: 6, required: false }] });
     expect(discordApplicationCommands().find((command) => command.name === "bal"))
       .toEqual({ name: "bal", description: "Privately show your faction money balance", dm_permission: false });
     expect(discordApplicationCommands().find((command) => command.name === "war"))
@@ -35,6 +37,28 @@ describe("Discord interactions", () => {
         required: true,
         min_value: 1,
       });
+  });
+
+  it("defers /verify privately and rejects a non-admin target before any lookup", async () => {
+    const signed = await signedDiscordRequest({
+      type: 2, guild_id: "111111", application_id: "app", token: "token",
+      member: { user: { id: "222222" }, permissions: "0" },
+      data: { name: "verify", options: [{ name: "user", type: 6, value: "333333" }] },
+    });
+    const tasks: Promise<unknown>[] = [];
+    const reply = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
+    try {
+      const response = await handleDiscordInteractions(signed.request, {
+        DISCORD_PUBLIC_KEY: signed.publicKeyHex, DISCORD_GUILD_ID: "111111",
+      } as Env, { waitUntil: (task: Promise<unknown>) => tasks.push(task) } as unknown as ExecutionContext);
+      expect(await response?.json()).toEqual({ type: 5, data: { flags: 64 } });
+      await Promise.all(tasks);
+      expect(reply).toHaveBeenCalledOnce();
+      expect(reply).toHaveBeenCalledWith("https://discord.com/api/v10/webhooks/app/token/messages/@original",
+        expect.objectContaining({ method: "PATCH", body: expect.stringContaining("Only Discord administrators") }));
+    } finally {
+      reply.mockRestore();
+    }
   });
 
   it("verifies valid Ed25519 request signatures", async () => {

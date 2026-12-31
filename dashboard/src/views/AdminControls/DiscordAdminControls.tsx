@@ -19,6 +19,7 @@ import { DiscordMessageDelete } from "./DiscordMessageDelete";
 import { ChainProtectionControl } from "./ChainProtectionControl";
 import { DiscordMessageCompose } from "./DiscordMessageCompose";
 import { DiscordAlertMentionEditor, useDiscordMentionSettings } from "./DiscordAlertMentionEditor";
+import { DiscordVerification } from "./DiscordVerification";
 import { DiscordRouteActions } from "./DiscordRouteActions";
 import { DiscordSubscriptionToggle, useDiscordSubscriptionSettings } from "./DiscordSubscriptionToggle";
 
@@ -79,6 +80,7 @@ export function DiscordAdminControls({
 
   return (
     <>
+      <DiscordVerification mentions={mentionControls} />
       <section className="panel admin-panel-shoplifting-alerts">
         <PanelHeader title="Discord alerts" aside={discordAlertStatus(discordAlertSettings, isLoadingDiscordAlertSettings)} />
         <p>Choose which Discord alerts are sent, where they appear, who they mention, and whether members can subscribe.</p>

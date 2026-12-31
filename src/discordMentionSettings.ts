@@ -61,7 +61,7 @@ export async function updateAdminDiscordAlertMentionsFromRequest(request: Reques
   return json({ ok: true, alert_key: body.alert_key, mentions } satisfies UpdateDiscordAlertMentionsResponse);
 }
 
-async function readGuildRoles(env: Env): Promise<DiscordMentionRole[]> {
+export async function readGuildRoles(env: Env): Promise<DiscordMentionRole[]> {
   const guildId = env.DISCORD_GUILD_ID?.trim(), token = env.DISCORD_BOT_TOKEN?.trim();
   if (!guildId || !/^\d{5,32}$/.test(guildId) || !token) throw new Error("The faction Discord bot is not configured.");
   try {
@@ -70,11 +70,16 @@ async function readGuildRoles(env: Env): Promise<DiscordMentionRole[]> {
     }, { timeoutMs: 10_000 });
     if (response.status === 429) throw new RoleListError("Discord is rate limiting role requests. Please try again shortly.");
     if (!response.ok) throw new RoleListError("Unable to load roles from the faction Discord server. Check the bot's access.");
-    const roles = await response.json<Array<{ id: string; name: string; position: number }>>();
+    const roles = await response.json<Array<{ id: string; name: string; position: number; managed?: boolean; permissions?: string }>>();
     if (!Array.isArray(roles)) throw new RoleListError("Discord returned an invalid role list.");
     return roles.filter(role => /^\d{5,32}$/.test(role.id) && role.id !== guildId && typeof role.name === "string")
       .sort((a, b) => b.position - a.position || a.name.localeCompare(b.name))
-      .map(role => ({ id: role.id, name: role.name }));
+      .map(role => {
+        const entry = { id: role.id, name: role.name };
+        return role.managed || (BigInt(role.permissions ?? "0") & 8n) !== 0n
+          ? { ...entry, unavailableForVerification: true }
+          : entry;
+      });
   } catch (error) {
     if (error instanceof RoleListError) throw error;
     throw new Error("Unable to reach Discord to load roles. Please try again.");

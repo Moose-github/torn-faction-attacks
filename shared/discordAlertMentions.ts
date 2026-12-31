@@ -4,7 +4,7 @@ export type DiscordAlertMentionSetting = {
   here: boolean;
 };
 
-export type DiscordMentionRole = { id: string; name: string };
+export type DiscordMentionRole = { id: string; name: string; unavailableForVerification?: boolean };
 
 export type AdminDiscordAlertMentionsResponse = {
   ok: true;

@@ -1,4 +1,5 @@
 import type { DiscordAlertKey } from "../../../shared/discordAlertCatalog";
+import type { VerificationConfig, VerificationSettings } from "../../../shared/discordVerification";
 import { getApiResponse, deleteJson, getJson, postJson } from "./client";
 import { queryString } from "./query";
 import type { DiscordMessageDeleteResult, DiscordMessagePreview, DiscordMessageSendResult } from "../../../shared/discordMessageAdmin";
@@ -12,6 +13,14 @@ export function getAdminDiscordSubscriptionSettings(): Promise<AdminDiscordSubsc
 
 export function updateAdminDiscordSubscriptionSetting(alertKey: string, subscribable: boolean): Promise<UpdateDiscordSubscriptionSettingResponse> {
   return postJson("/api/admin/discord-alerts/subscriptions", { alert_key: alertKey, subscribable });
+}
+
+export function getVerificationConfig(): Promise<VerificationConfig> {
+  return getJson("/api/admin/discord-verification");
+}
+
+export function saveVerificationConfig(revision: number, settings: VerificationSettings): Promise<{ revision: number }> {
+  return postJson("/api/admin/discord-verification", { revision, settings });
 }
 
 export function getAdminDiscordAlertMentions(): Promise<AdminDiscordAlertMentionsResponse> {

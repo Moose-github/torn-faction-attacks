@@ -4,6 +4,7 @@ export const CHAIN_WATCH_COMMANDS_PUBLIC_FOR_TESTING = true;
 
 export const DISCORD_COMMAND_NAMES = {
   balance: "bal",
+  verify: "verify",
   bot: "bot",
   alerts: "alerts",
   lookup: "lookup",
@@ -26,6 +27,7 @@ export const DISCORD_COMMAND_OPTION_TYPES = {
   subCommand: 1,
   string: 3,
   integer: 4,
+  user: 6,
 } as const;
 
 export type DiscordApplicationCommand = {
@@ -53,6 +55,17 @@ export function discordApplicationCommands(): DiscordApplicationCommand[] {
       name: DISCORD_COMMAND_NAMES.balance,
       description: "Privately show your faction money balance",
       dm_permission: false,
+    },
+    {
+      name: DISCORD_COMMAND_NAMES.verify,
+      description: "Verify your Torn account and update your server nickname and roles",
+      dm_permission: false,
+      options: [{
+        type: DISCORD_COMMAND_OPTION_TYPES.user,
+        name: "user",
+        description: "Server member to verify (administrators only)",
+        required: false,
+      }],
     },
     {
       name: DISCORD_COMMAND_NAMES.war,

@@ -86,6 +86,7 @@ import { getAttackWindow } from "../wars";
 import { requireActionCooldown, RouteContext, RouteResult, withAdmin } from "./context";
 import { deleteDiscordBotMessageFromRequest, previewDiscordBotMessageFromRequest } from "../discordMessageAdmin";
 import { getAdminDiscordAlertMentions, updateAdminDiscordAlertMentionsFromRequest } from "../discordMentionSettings";
+import { getVerificationConfig, saveVerificationConfig } from "../discordVerificationSettings";
 import { getAdminDiscordRouteDestinations, updateAdminDiscordRouteFromRequest } from "../discordRouteAdmin";
 
 export async function routeAdminApi(routeContext: RouteContext): Promise<RouteResult> {
@@ -318,6 +319,14 @@ export async function routeAdminApi(routeContext: RouteContext): Promise<RouteRe
 
   if (matchesExactRoute(url, request, "/api/admin/discord-alerts/subscriptions", "POST")) {
     return withAdmin(routeContext, () => updateAdminDiscordSubscriptionSettingFromRequest(request, env));
+  }
+
+  if (matchesExactRoute(url, request, "/api/admin/discord-verification", "GET")) {
+    return withAdmin(routeContext, () => getVerificationConfig(env));
+  }
+
+  if (matchesExactRoute(url, request, "/api/admin/discord-verification", "POST")) {
+    return withAdmin(routeContext, () => saveVerificationConfig(request, env));
   }
 
   if (matchesExactRoute(url, request, "/api/admin/discord-alerts/mentions", "GET")) {

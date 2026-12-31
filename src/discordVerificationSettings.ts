@@ -1,0 +1,71 @@
+import { positionKey, verificationRoleIds, type VerificationSettings } from "../shared/discordVerification";
+import { isRecord, readJsonObject } from "./backend/request";
+import { HOME_FACTION_ID } from "./constants";
+import { readGuildRoles } from "./discordMentionSettings";
+import type { Env } from "./types";
+import { json } from "./utils";
+
+export async function readVerificationSettings(env: Env) {
+  const row = await env.DB.prepare(`
+    SELECT revision, settings_json FROM discord_verification_settings WHERE guild_id = ?
+  `).bind(env.DISCORD_GUILD_ID).first<{ revision: number; settings_json: string }>();
+  const settings: VerificationSettings | null = row ? JSON.parse(row.settings_json) : null;
+  return { revision: row?.revision ?? 0, settings };
+}
+
+export async function getVerificationConfig(env: Env) {
+  if (!env.DISCORD_GUILD_ID) return json({ ok: false, error: "Discord server is not configured." }, 503);
+  const [config, roster] = await Promise.all([
+    readVerificationSettings(env),
+    env.DB.prepare(`
+      SELECT DISTINCT trim(position) AS position FROM home_faction_members
+      WHERE faction_id = ? AND is_current = 1 AND trim(position) <> ''
+    `).bind(HOME_FACTION_ID).all<{ position: string }>(),
+  ]);
+  return json({ ok: true, ...config, rosterPositions: roster.results.map(row => row.position) });
+}
+
+function validSettings(value: unknown): value is VerificationSettings {
+  if (!isRecord(value) || typeof value.rename !== "boolean" || typeof value.removeObsolete !== "boolean" ||
+      typeof value.verifiedRoleId !== "string" || typeof value.memberRoleId !== "string" ||
+      value.verifiedRoleId === value.memberRoleId || !Array.isArray(value.positions) ||
+      value.positions.length > 500) return false;
+
+  const seen = new Set<string>();
+  for (const row of value.positions) {
+    if (!isRecord(row) || typeof row.position !== "string" || !row.position.trim() || row.position.length > 100 ||
+        !Array.isArray(row.roleIds) || row.roleIds.length > 20 || new Set(row.roleIds).size !== row.roleIds.length ||
+        row.roleIds.some(id => typeof id !== "string" || id === value.verifiedRoleId || id === value.memberRoleId)) return false;
+    const key = positionKey(row.position);
+    if (seen.has(key)) return false;
+    seen.add(key);
+  }
+  return true;
+}
+
+export async function saveVerificationConfig(request: Request, env: Env) {
+  const { settings, revision } = await readJsonObject(request);
+  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0 || !validSettings(settings)) {
+    return json({ ok: false, error: "Choose distinct base roles and up to 20 additional roles per position." }, 400);
+  }
+  let allowed: Set<string>;
+  try {
+    const roles = await readGuildRoles(env);
+    allowed = new Set(roles.filter(role => !role.unavailableForVerification).map(role => role.id));
+  } catch {
+    return json({ ok: false, error: "Unable to check Discord roles. Refresh roles and try again." }, 502);
+  }
+  if (verificationRoleIds(settings).some(id => !allowed.has(id))) {
+    return json({ ok: false, error: "A role is unavailable for verification. Refresh roles and check the selections." }, 400);
+  }
+
+  const guild = env.DISCORD_GUILD_ID;
+  const encoded = JSON.stringify(settings);
+  const saved = revision === 0
+    ? await env.DB.prepare(`INSERT INTO discord_verification_settings (guild_id, revision, settings_json)
+        VALUES (?, 1, ?) ON CONFLICT DO NOTHING RETURNING revision`).bind(guild, encoded).first()
+    : await env.DB.prepare(`UPDATE discord_verification_settings SET settings_json = ?, revision = revision + 1
+        WHERE guild_id = ? AND revision = ? RETURNING revision`).bind(encoded, guild, revision).first();
+  if (!saved) return json({ ok: false, error: "Another admin changed verification. Reload settings before saving." }, 409);
+  return json({ ok: true, revision: revision + 1 });
+}
