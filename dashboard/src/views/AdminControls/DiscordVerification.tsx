@@ -130,13 +130,11 @@ export function DiscordVerification({ mentions }: { mentions: ReturnType<typeof 
   React.useEffect(() => { void load(); }, []);
 
   return <section className="panel admin-verification">
-    <PanelHeader title="Verification" />
-    <div className="verify-actions">
-      <p>Run <code>/verify</code> to update your account. Discord administrators can use <code>/verify user</code> for another member.</p>
+    <PanelHeader title="Verification" control={
       <button className="admin-alert-route-test" type="button" disabled={busy || mentions.loading} onClick={() => void mentions.load()}>
         <RefreshCw size={13} aria-hidden /> {mentions.loading ? "Refreshing…" : "Refresh roles"}
       </button>
-    </div>
+    } />
     {roleError && <p className="admin-mention-error" role="alert">{roleError}</p>}
     {busy && !config && <p>Loading settings…</p>}
     {settings && config && <fieldset disabled={busy || mentions.loading || !!roleError}>
