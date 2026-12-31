@@ -34,7 +34,7 @@ function holding(shares = 200): OwnedStockPosition {
 function input(rows: StockInvestmentRoiRow[], stocks: OwnedStockPosition[] = [], overrides: Partial<StockStrategyTimelineInput> = {}): StockStrategyTimelineInput {
   return {
     rows, ownedSnapshot: { refreshed_at: START, stocks, city_bank: null }, cityBankActive: false,
-    asOf: START, budget: 0, additionalIncomePerWeek: 0, minimumRoi: null, affordableOnly: false,
+    asOf: START, budget: 0, additionalIncomePerWeek: 0, negligibleGain: 0, minimumRoi: null, affordableOnly: false,
     lockedStockIds: new Set(), ...overrides,
   };
 }

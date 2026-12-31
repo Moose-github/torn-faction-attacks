@@ -22,7 +22,7 @@ function position(id = 1, progress = 0, frequency = 7, ready = false, shares = 1
 }
 function input(rows: StockInvestmentRoiRow[], stocks: OwnedStockPosition[] = [], overrides: Partial<StockStrategyTimelineInput> = {}): StockStrategyTimelineInput {
   return { rows, ownedSnapshot: { refreshed_at: START, stocks, city_bank: null }, cityBankActive: false,
-    asOf: START, budget: 0, additionalIncomePerWeek: 0, minimumRoi: null, affordableOnly: false,
+    asOf: START, budget: 0, additionalIncomePerWeek: 0, negligibleGain: 0, minimumRoi: null, affordableOnly: false,
     lockedStockIds: new Set(stocks.map((stock) => stock.stock_id)), ...overrides };
 }
 function bankRow(): StockInvestmentRoiRow {

@@ -1171,7 +1171,7 @@ function StockInvestmentPlanner({ imported, onImport, onExitImport, isImporting 
                 <div role="status">{strategyForecast.issues.map((issue) => <EmptyState key={issue} text={issue} />)}</div>
               ) : strategyTimeline.length === 0 ? (
                 <EmptyState text={strategyForecast.end_reason === "no_options"
-                  ? "Nothing left to buy: every investment is already owned, excluded or has no valued return"
+                  ? "Nothing left to buy: every investment is already owned, excluded or worth less than $1m a year"
                   : "No strategy path matches the current budget"} />
               ) : (
                 <>
@@ -2026,7 +2026,7 @@ function strategyEndReasonText(reason: StockStrategyEndReason, savingsTargets: n
       : `The forecast stops after ${formatNumber(savingsTargets)} savings targets. Choose more targets to see further ahead.`;
     case "unfunded": return "The last step cannot be funded from modelled income. Add cash or weekly income to continue.";
     case "horizon": return "The next purchase falls beyond the five-year forecast.";
-    case "no_options": return "Nothing left to buy. Every remaining investment is already owned, excluded or has no valued return.";
+    case "no_options": return "Nothing left to buy. Every remaining investment is already owned, excluded or worth less than $1m a year.";
   }
 }
 

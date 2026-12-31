@@ -19,7 +19,7 @@ function stock(id: number, cost: number, weeklyValue: number, personal = false):
 
 function input(rows: StockInvestmentRoiRow[], extra: Partial<StockStrategyTimelineInput> = {}): StockStrategyTimelineInput {
   return { rows, ownedSnapshot: { refreshed_at: START, stocks: [], city_bank: null }, cityBankActive: false,
-    asOf: START, budget: 0, additionalIncomePerWeek: 0, minimumRoi: null, affordableOnly: false, ...extra };
+    asOf: START, budget: 0, additionalIncomePerWeek: 0, negligibleGain: 0, minimumRoi: null, affordableOnly: false, ...extra };
 }
 
 describe("strategy purchases using custom benefit values", () => {

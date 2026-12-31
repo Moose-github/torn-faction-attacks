@@ -55,7 +55,7 @@ describe("stock planner export/import", () => {
     const restored = parseStockPlannerFile(serializeStockPlannerExport(data));
     const forecast = (value: StockPlannerExport) => buildStockStrategyTimeline({
       rows: value.roi.rows, ownedSnapshot: value.portfolio, asOf: value.asOf, cityBankActive: true,
-      budget: 0, additionalIncomePerWeek: 70, minimumRoi: null, affordableOnly: false, lockedStockIds: new Set(value.settings.lockedStockIds),
+      budget: 0, additionalIncomePerWeek: 70, negligibleGain: 0, minimumRoi: null, affordableOnly: false, lockedStockIds: new Set(value.settings.lockedStockIds),
     });
     expect(forecast(data).timeline.length).toBeGreaterThan(0);
     expect(forecast(restored)).toEqual(forecast(data));
@@ -75,7 +75,7 @@ describe("stock planner export/import", () => {
     const laterExport = parseStockPlannerFile(serializeStockPlannerExport({ ...original, asOf: AS_OF + 3 * 86400 }));
     const forecast = (asOf: number) => buildStockStrategyTimeline({
       rows: laterExport.roi.rows, ownedSnapshot: laterExport.portfolio, asOf, cityBankActive: true,
-      budget: 0, additionalIncomePerWeek: 70, minimumRoi: null, affordableOnly: false, lockedStockIds: new Set([1]),
+      budget: 0, additionalIncomePerWeek: 70, negligibleGain: 0, minimumRoi: null, affordableOnly: false, lockedStockIds: new Set([1]),
     });
     expect(stockPlannerReplayAsOf(laterExport)).toBe(AS_OF);
     const replay = forecast(stockPlannerReplayAsOf(laterExport));

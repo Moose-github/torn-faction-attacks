@@ -16,7 +16,7 @@ function row(id: number, cost: number, payout: number): StockInvestmentRoiRow {
 }
 function input(rows: StockInvestmentRoiRow[], extra: Partial<StockStrategyTimelineInput> = {}): StockStrategyTimelineInput {
   return { rows, ownedSnapshot: { refreshed_at: START, stocks: [], city_bank: null }, cityBankActive: false,
-    asOf: START, budget: 0, additionalIncomePerWeek: 0, minimumRoi: null, affordableOnly: false, ...extra };
+    asOf: START, budget: 0, additionalIncomePerWeek: 0, negligibleGain: 0, minimumRoi: null, affordableOnly: false, ...extra };
 }
 
 describe("stock strategy round trips", () => {
@@ -116,5 +116,61 @@ describe("stock strategy round trips", () => {
         + funding.sales.reduce((sum, sale) => sum + sale.sale_value, 0)).toBeCloseTo(funding.total_available);
       expect(funding.total_available - funding.purchase_cost).toBeCloseTo(funding.ending_cash);
     }
+  });
+
+  it("drops a wasted buy without buying back a holding it no longer sells", () => {
+    // Stock 3 used to be sold for stock 1 block 2 and bought back, then both were
+    // sold 22 days later for stock 2 block 2, before the 31-day reward arrived.
+    const block = (id: number, increment: number, cost: number, payout: number, days: number) => {
+      const annual = payout * 365 / days;
+      return { ...row(id, cost, payout), row_id: `stock:${id}:${increment}`, increment,
+        total_shares_required: cost * (2 - 1 / increment), total_cost: cost * (2 - 1 / increment),
+        frequency_days: days, annual_return: annual, days_to_break_even: cost * 365 / annual, roi_percent: annual / cost * 100 };
+    };
+    const result = buildStockStrategyTimeline(input([
+      block(1, 1, 1_415e6, 44_781_244, 31), block(1, 2, 2_830e6, 44_781_244, 31),
+      block(2, 1, 1_834e6, 57_769_096, 31), block(2, 2, 3_668e6, 57_769_096, 31),
+      block(3, 1, 454e6, 1_225_136, 7),
+    ], {
+      additionalIncomePerWeek: 277_106_660, cityBankActive: true, savingsTargetLimit: 5, negligibleGain: undefined,
+      ownedSnapshot: { refreshed_at: START, stocks: [], city_bank: {
+        amount: 2_200e6, profit: 200e6, duration: 90, interest_rate: 10, until: START + 45 * DAY, invested_at: START - 45 * DAY,
+      } },
+    }));
+    expect(result.issues).toEqual([]);
+    const bought = result.timeline.filter(entry => entry.status === "scheduled");
+    expect(bought.map(entry => entry.step.recommendation.row.row_id)).toContain("stock:2:2");
+    bought.forEach((entry, index) => {
+      const { stock_id } = entry.step.recommendation.row;
+      const later = bought.slice(index + 1);
+      const sale = later.findIndex(({ step }) => step.sales.some(item => item.stock_id === stock_id));
+      if (sale < 0) return;
+      const rewards = later.slice(0, sale + 1).flatMap(({ funding }) => funding!.payouts).filter(payout => payout.id === `stock:${stock_id}`);
+      expect(rewards, `${entry.step.recommendation.row.row_id} sold unpaid`).not.toEqual([]);
+    });
+  });
+});
+
+describe("negligible gains", () => {
+  const M = 1_000_000;
+  const annual = (id: number, cost: number, yearly: number) => row(id, cost, yearly * 7 / 365);
+  const ids = (result: ReturnType<typeof buildStockStrategyTimeline>) => result.timeline.map(entry => entry.step.recommendation.row.stock_id);
+
+  it("does not suggest a block returning less than $1m a year, whatever its ROI", () => {
+    const rows = [annual(1, 1 * M, 0.9 * M), annual(2, 10 * M, 1.1 * M)];
+    const extra = { budget: 20 * M, negligibleGain: undefined };
+    const result = buildStockStrategyTimeline(input(rows, extra));
+    expect(ids(result)).toEqual([2]);
+    expect(result.end_reason).toBe("no_options");
+    expect(ids(buildStockStrategyTimeline(input(rows, { ...extra, negligibleGain: 0 })))).toEqual([1, 2]);
+  });
+
+  it.each([[10.9, false], [11.1, true]])("swaps a $10m-a-year holding for a $%sm one only when the gain matters: %s", (yearly, swaps) => {
+    const result = buildStockStrategyTimeline(input([annual(1, 100 * M, 10 * M), annual(2, 50 * M, yearly * M)], {
+      negligibleGain: undefined, ownedSnapshot: { refreshed_at: START, city_bank: null, stocks: [
+        { stock_id: 1, shares: 100 * M, bonus: { increment: 1, available: false, progress: 0, frequency: 7 } },
+      ] },
+    }), 1);
+    expect(result.timeline[0].step.sales.length > 0).toBe(swaps);
   });
 });

@@ -125,6 +125,8 @@ export type StockBuyRecommendationInput = {
   lockedStockIds?: ReadonlySet<number>;
   /** Exclude purchase candidates without removing their valuation as sale sources. */
   excludedPurchaseRowIds?: ReadonlySet<string>;
+  /** Strategy steps only sell holdings when the swap gains more than this a year. */
+  minimumAnnualGain?: number;
   fhgTciHybridBaselineShares?: ReadonlyMap<number, number>;
   fhgTciHybridReservedShares?: ReadonlyMap<number, number>;
 };
@@ -645,7 +647,7 @@ function nextStrategyStep(
   }
 
   const targetSalePlan = buildStrategySalePlan(input.rows, snapshot, target, currentCash, lockedStockIds(input), hybridHolding);
-  const targetStep = strategySalePlanIsBeneficial(target, targetSalePlan)
+  const targetStep = strategySalePlanIsBeneficial(target, targetSalePlan, input.minimumAnnualGain)
     ? strategyRebalanceStep(target, targetSalePlan, currentCash)
     : strategyEntryStep(target, currentCash);
   // No saving period remains when the target can already be funded by accepted
@@ -683,7 +685,7 @@ function nextStrategyStep(
   }
 
   const steppingStoneSalePlan = buildStrategySalePlan(input.rows, snapshot, steppingStone, currentCash, lockedStockIds(input), hybridHolding);
-  return strategySalePlanIsBeneficial(steppingStone, steppingStoneSalePlan) && steppingStoneSalePlan.current_annual_return <= 0
+  return strategySalePlanIsBeneficial(steppingStone, steppingStoneSalePlan, input.minimumAnnualGain) && steppingStoneSalePlan.current_annual_return <= 0
     ? strategyRebalanceStep(steppingStone, steppingStoneSalePlan, currentCash)
     : strategyEntryStep(steppingStone, currentCash);
 }
@@ -707,7 +709,7 @@ function selectImmediateStrategyStep(
     }
 
     const salePlan = buildStrategySalePlan(input.rows, snapshot, recommendation, currentCash, lockedStockIds(input), hybridHolding);
-    const rebalanceStep = strategySalePlanIsBeneficial(recommendation, salePlan) && salePlan.current_annual_return <= 0
+    const rebalanceStep = strategySalePlanIsBeneficial(recommendation, salePlan, input.minimumAnnualGain) && salePlan.current_annual_return <= 0
       ? strategyRebalanceStep(recommendation, salePlan, currentCash)
       : null;
     if (rebalanceStep && rebalanceStep.extra_cash_needed <= 0) {
@@ -805,8 +807,9 @@ function strategyBestPreviousRoi(previousSteps: StockStrategyStep[]): number | n
 function strategySalePlanIsBeneficial(
   recommendation: StockBuyRecommendation,
   salePlan: StockStrategySalePlan,
+  minimumAnnualGain = 0,
 ): boolean {
-  return salePlan.sales.length > 0 && recommendation.annual_return > salePlan.current_annual_return;
+  return salePlan.sales.length > 0 && recommendation.annual_return > salePlan.current_annual_return + minimumAnnualGain;
 }
 
 function strategyEntryStep(recommendation: StockBuyRecommendation, currentCash: number): StockStrategyStep {

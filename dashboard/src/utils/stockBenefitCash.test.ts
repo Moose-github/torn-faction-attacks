@@ -55,7 +55,7 @@ describe("cash forecasts with personal-resource rewards", () => {
 
   it.each([true, false])("never funds purchases from energy valuations (known timing: %s)", knownTiming => {
     const result = buildStockStrategyTimeline({
-      rows: [utility, target], budget: 75, additionalIncomePerWeek: 0, asOf: start,
+      rows: [utility, target], budget: 75, additionalIncomePerWeek: 0, negligibleGain: 0, asOf: start,
       cityBankActive: false, minimumRoi: null, affordableOnly: false, lockedStockIds: new Set([1]),
       ownedSnapshot: { refreshed_at: start, city_bank: null, stocks: [{ stock_id: 1, shares: 100,
         bonus: knownTiming ? { increment: 1, available: true, progress: 7, frequency: 7 } : null }] },
@@ -75,7 +75,7 @@ describe("cash forecasts with personal-resource rewards", () => {
     ["item:ammunition_pack", "1x Ammunition Pack"],
   ])("rejects a sale that sacrifices the custom value of %s", (benefit_key, benefit_description) => {
     const result = buildStockStrategyTimeline({
-      rows: [{ ...utility, benefit_key, benefit_description }, target], budget: 75, additionalIncomePerWeek: 0, asOf: start,
+      rows: [{ ...utility, benefit_key, benefit_description }, target], budget: 75, additionalIncomePerWeek: 0, negligibleGain: 0, asOf: start,
       cityBankActive: false, minimumRoi: null, affordableOnly: false,
       ownedSnapshot: { refreshed_at: start, city_bank: null, stocks: [{ stock_id: 1, shares: 100, bonus: null }] },
     });
@@ -89,7 +89,7 @@ describe("cash forecasts with personal-resource rewards", () => {
   it("allows a beneficial sale using the lower custom value and deducts it from annual gain", () => {
     const lowerValue = { ...utility, benefit_value: 10, annual_return: 10 * 365 / 7, roi_percent: 10 * 365 / 7 };
     const result = buildStockStrategyTimeline({
-      rows: [lowerValue, target], budget: 75, additionalIncomePerWeek: 0, asOf: start,
+      rows: [lowerValue, target], budget: 75, additionalIncomePerWeek: 0, negligibleGain: 0, asOf: start,
       cityBankActive: false, minimumRoi: null, affordableOnly: false,
       ownedSnapshot: { refreshed_at: start, city_bank: null, stocks: [{ stock_id: 1, shares: 100, bonus: null }] },
     }, 1);
@@ -107,7 +107,7 @@ describe("cash forecasts with personal-resource rewards", () => {
     const cheaperLoss = { ...target, row_id: "stock:3:1", stock_id: 3,
       benefit_value: 5, annual_return: 5 * 365 / 7, roi_percent: 5 * 365 / 7 };
     const result = buildStockStrategyTimeline({
-      rows: [utility, target, cheaperLoss], budget: 1, additionalIncomePerWeek: 0, asOf: start,
+      rows: [utility, target, cheaperLoss], budget: 1, additionalIncomePerWeek: 0, negligibleGain: 0, asOf: start,
       cityBankActive: false, minimumRoi: null, affordableOnly: false,
       ownedSnapshot: { refreshed_at: start, city_bank: null, stocks: [
         { stock_id: 1, shares: 100, bonus: null },
@@ -128,7 +128,7 @@ describe("cash forecasts with personal-resource rewards", () => {
     ], lost: 10 * 365 / 7 },
   ])("does not turn retained personal benefits into cash after a sale from $shares shares", ({ shares, rows, lost }) => {
     const result = buildStockStrategyTimeline({
-      rows, budget: 75, additionalIncomePerWeek: 0, asOf: start,
+      rows, budget: 75, additionalIncomePerWeek: 0, negligibleGain: 0, asOf: start,
       cityBankActive: false, minimumRoi: null, affordableOnly: false,
       ownedSnapshot: { refreshed_at: start, city_bank: null, stocks: [{ stock_id: 1, shares, bonus: null }] },
     }, 1);
@@ -143,7 +143,7 @@ describe("cash forecasts with personal-resource rewards", () => {
   it("still funds purchases from a ready tradable energy-drink reward", () => {
     const result = buildStockStrategyTimeline({
       rows: [{ ...utility, benefit_key: "item:six_pack_of_energy_drink", benefit_description: "1x Six Pack of Energy Drink" }, target],
-      budget: 75, additionalIncomePerWeek: 0, asOf: start, cityBankActive: false,
+      budget: 75, additionalIncomePerWeek: 0, negligibleGain: 0, asOf: start, cityBankActive: false,
       minimumRoi: null, affordableOnly: false, lockedStockIds: new Set([1]),
       ownedSnapshot: { refreshed_at: start, city_bank: null, stocks: [{ stock_id: 1, shares: 100,
         bonus: { increment: 1, available: true, progress: 7, frequency: 7 } }] },
