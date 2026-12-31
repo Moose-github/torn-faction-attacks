@@ -189,9 +189,16 @@ async function cancel(env: Env, id: number, userId: string): Promise<Replied> {
 }
 
 async function notifyMember(interaction: DiscordInteraction, env: Env, request: BankRequest): Promise<void> {
+  const bankerId = request.claimed_by_discord_id!;
+  // A failed name lookup must not stop the DM.
+  const banker = await readBalanceMember(env, bankerId).catch(error => {
+    logFailure("Unable to look up a banker's Torn name", error);
+    return null;
+  });
+  const bankerName = banker ? `${escapeMarkdown(banker.name)} [${banker.torn_user_id}]` : `<@${bankerId}>`;
   try {
     await sendDiscordDirectMessage(env, request.discord_user_id,
-      `<@${request.claimed_by_discord_id}> claimed your faction withdrawal request for **${formatMoney(request.amount)}**. The money is on its way.`,
+      `${bankerName} claimed your faction withdrawal request for **${formatMoney(request.amount)}**. The money is on its way.`,
       { nonce: `withdraw-claimed:${request.id}` });
   } catch (error) {
     logFailure("Unable to DM a withdrawal requester", error);
@@ -217,11 +224,11 @@ function requestCard(request: BankRequest): NonNullable<DiscordInteractionRespon
   }[request.status];
   return {
     embeds: [{
-      title: `Withdrawal request: ${formatMoney(request.amount)}`,
+      title: `Withdrawal request: ${escapeMarkdown(request.member_name)}`,
       color: COLORS[request.status],
       ...(payable ? { description: `[Give money](${giveMoneyUrl(request.torn_user_id, request.amount)})` } : {}),
       fields: [
-        { name: "Member", value: `${request.member_name.replace(/[\\`*_~|]/g, "\\$&")} [${request.torn_user_id}]\n<@${request.discord_user_id}>`, inline: true },
+        { name: "Member", value: `<@${request.discord_user_id}>`, inline: true },
         { name: "Amount", value: formatMoney(request.amount), inline: true },
         { name: "Balance", value: request.balance === null ? "Not verified" : formatMoney(request.balance), inline: true },
         { name: "Deadline", value: deadlineText(request), inline: true },
@@ -272,6 +279,10 @@ async function refreshCard(env: Env, request: BankRequest): Promise<void> {
   } catch (error) {
     logFailure("Unable to update a withdrawal card", error);
   }
+}
+
+function escapeMarkdown(name: string): string {
+  return name.replace(/[\\`*_~|]/g, "\\$&");
 }
 
 function pastDeadline(request: BankRequest): boolean {

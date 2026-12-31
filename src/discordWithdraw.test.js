@@ -61,6 +61,8 @@ beforeEach(() => {
   const schema = readFileSync(new URL("../schema/current.sql", import.meta.url), "utf8").replaceAll("\r\n", "\n");
   db.sqlite.exec(`ALTER TABLE home_faction_members ADD COLUMN faction_id INTEGER DEFAULT 8803;
     UPDATE discord_member_links SET discord_user_id = '${MEMBER}' WHERE torn_user_id = 1;
+    UPDATE discord_member_links SET discord_user_id = '${BANKER}' WHERE torn_user_id = 2;
+    UPDATE home_faction_members SET name = 'Bob_B' WHERE member_id = 2;
     CREATE TABLE sync_state (name TEXT PRIMARY KEY);`);
   db.sqlite.exec(schema.match(/CREATE TABLE torn_api_call_log \([\s\S]*?\n\);/)[0]);
   for (const name of ["0111_create_alert_settings.sql", "0130_create_discord_notification_channels.sql", "0214_create_bank_requests.sql"]) {
@@ -122,9 +124,10 @@ describe("/withdraw", () => {
     expect(body.content).toBe(`<@&${BANKER_ROLE}>`);
     expect(body.allowed_mentions).toEqual({ parse: [], users: [], roles: [BANKER_ROLE] });
     expect(fields(body)).toEqual({
-      Member: `Alice [1]\n<@${MEMBER}>`, Amount: "$16,000,000", Balance: "$20,000,000", Deadline: "None",
+      Member: `<@${MEMBER}>`, Amount: "$16,000,000", Balance: "$20,000,000", Deadline: "None",
       "DM requested": "No", Status: "Waiting for a banker",
     });
+    expect(body.embeds[0].title).toBe("Withdrawal request: Alice");
     expect(body.embeds[0].description).toBe(`[Give money](${giveMoneyUrl(1, 16_000_000)})`);
     expect(body.components).toEqual([{ type: 1, components: [
       { type: 2, style: 3, label: "Claim", custom_id: "discord:withdraw:claim:1" },
@@ -244,7 +247,13 @@ describe("Claim button", () => {
     expect(sent("POST", "/users/@me/channels").map(call => call.body)).toEqual([{ recipient_id: MEMBER }]);
     const messages = sent("POST", "/channels/300000000000000001/messages");
     expect(messages).toHaveLength(1);
-    expect(messages[0].body.content).toBe(`<@${BANKER}> claimed your faction withdrawal request for **$16,000,000**. The money is on its way.`);
+    expect(messages[0].body.content).toBe("Bob\\_B [2] claimed your faction withdrawal request for **$16,000,000**. The money is on its way.");
+  });
+
+  it("falls back to the banker's Discord mention when their Torn account isn't linked", async () => {
+    await withdraw({ amount: "16m", dm: true });
+    await press("claim", 1, OTHER_BANKER);
+    expect(sent("POST", "/channels/300000000000000001/messages")[0].body.content).toContain(`<@${OTHER_BANKER}> claimed`);
   });
 
   it("privately tells the banker when the DM fails", async () => {

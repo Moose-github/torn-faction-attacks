@@ -480,7 +480,7 @@ caller's own faction balance. The bot never moves money itself.
 
 - `amount` (required): `16m`, `1.5b`, `500k`, `16,000,000`, or `full` for the whole balance.
 - `deadline` (optional): 15 minutes, 30 minutes, 1 hour or 2 hours. There is no deadline by default.
-- `dm` (optional): sends the member a DM when a banker claims the request. Off by default.
+- `dm` (optional): sends the member a DM with the banker's Torn name and ID when their request is claimed. Off by default.
 
 The caller is matched to a current faction member in the same way as `/bal`, and an
 amount above their balance is refused. If Torn's balance lookup is down, a specific
@@ -488,7 +488,7 @@ amount still goes through with the balance marked "Not verified". A member can h
 one unclaimed request at a time and can cancel it until it is claimed. Running the
 command again shows the open request.
 
-The bankers' card shows the member's name and Torn ID, amount, balance, deadline,
+The bankers' card shows the member's name and Discord mention, amount, balance, deadline,
 whether a DM was requested, a **Give money** link and a **Claim** button. The first
 banker to claim is expected to send the money, so there is no second step or undo.
 Claiming stops working at the deadline. The 15-minute maintenance run marks overdue
