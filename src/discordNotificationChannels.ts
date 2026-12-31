@@ -1,6 +1,7 @@
 import {
   DISCORD_ALERT_CHANNEL_ROUTES,
   DISCORD_DEFAULT_ALERT_ROUTE_KEY,
+  discordAlertUsesDefaultRoute,
   type DiscordAlertKey,
   type DiscordAlertRouteKey,
 } from "./discordAlerts";
@@ -89,8 +90,9 @@ export async function readConfiguredDiscordNotificationChannel(
     return null;
   }
 
-  return await readDiscordNotificationChannel(env, guildId, alertKey) ??
-    await readDiscordNotificationChannel(env, guildId, DISCORD_DEFAULT_ALERT_ROUTE_KEY);
+  const route = await readDiscordNotificationChannel(env, guildId, alertKey);
+  if (route || !discordAlertUsesDefaultRoute(alertKey)) return route;
+  return readDiscordNotificationChannel(env, guildId, DISCORD_DEFAULT_ALERT_ROUTE_KEY);
 }
 
 export function readDiscordNotificationGuildId(env: Env): string | null {

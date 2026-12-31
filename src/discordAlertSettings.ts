@@ -1,6 +1,6 @@
 import { readJsonObject } from "./backend/request";
 import { readBackgroundSetting } from "./backgroundReadScope";
-import { DISCORD_ALERTS, discordAlertByKey } from "../shared/discordAlertCatalog";
+import { DISCORD_ALERTS, discordAlertByKey, discordAlertUsesDefaultRoute } from "../shared/discordAlertCatalog";
 import { legacyDiscordAlertSettings, legacyShopAlertKey } from "../shared/discordAlertSettingsCompatibility";
 import type { AdminDiscordAlertSettingsResponse, DiscordAlertSetting, DiscordAlertRouteSummary } from "../shared/discordAlertSettings";
 export type { DiscordAlertSetting, DiscordAlertRouteSummary } from "../shared/discordAlertSettings";
@@ -79,7 +79,9 @@ export async function testAdminDiscordAlertRouteFromRequest(request: Request, en
         ok: false,
         error: alert.key === DISCORD_DEFAULT_ALERT_ROUTE_KEY
           ? "No default Discord alert route is configured"
-          : "No Discord alert route or default route is configured",
+          : discordAlertUsesDefaultRoute(alert.key)
+            ? "No Discord alert route or default route is configured"
+            : `Choose a channel for ${alert.name} first. It does not use the default route.`,
         code: "NO_DISCORD_ALERT_ROUTE",
       },
       409,

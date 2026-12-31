@@ -64,7 +64,8 @@ Use the feature's own controls to stop tracking or end an event.
   report stays pending while muted and can be delivered after re-enabling.
 
 Alerts use their own assigned channel/thread, or the default route if no specific
-assignment exists. The **Test** button is an explicit delivery test and can send a
+assignment exists. **Banking requests** is the exception: it never uses the default
+route, because `/withdraw` requests must stay in the bankers' private channel. The **Test** button is an explicit delivery test and can send a
 test message even when automatic messages are off. Existing messages stay in
 Discord when muted; use the message deletion control to remove a message.
 

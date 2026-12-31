@@ -14,7 +14,7 @@ import {
 } from "../../api";
 import { PanelHeader } from "../../components/Common";
 import { formatLongDateTime } from "../../utils/format";
-import { discordAlertByKey, DISCORD_DEFAULT_ALERT_ROUTE_KEY as DEFAULT_DISCORD_ALERT_ROUTE_KEY } from "../../../../shared/discordAlertCatalog";
+import { discordAlertByKey, discordAlertUsesDefaultRoute, DISCORD_DEFAULT_ALERT_ROUTE_KEY as DEFAULT_DISCORD_ALERT_ROUTE_KEY } from "../../../../shared/discordAlertCatalog";
 import type { DiscordAlertSettingsMap } from "../../../../shared/discordAlertSettings";
 import { discordAlertSettingsFromResponse } from "../../../../shared/discordAlertSettingsCompatibility";
 import { AdminActionResult, useAdminAction } from "./adminActions";
@@ -176,7 +176,7 @@ export function DiscordAdminControls() {
                   alertKey={alert.key}
                   label={alert.label}
                   route={discordAlertRoutes[alert.key] ?? null}
-                  fallbackRoute={alert.key === DEFAULT_DISCORD_ALERT_ROUTE_KEY
+                  fallbackRoute={alert.key === DEFAULT_DISCORD_ALERT_ROUTE_KEY || !discordAlertUsesDefaultRoute(alert.key)
                     ? null
                     : discordAlertRoutes[DEFAULT_DISCORD_ALERT_ROUTE_KEY] ?? null}
                   testBusy={isBusy === `Test ${alert.label}`}

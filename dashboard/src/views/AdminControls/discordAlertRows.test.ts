@@ -11,17 +11,17 @@ describe("catalog-driven admin alert rows", () => {
   it("renders each alert once and dispatches each toggle to its own key", () => {
     const update = vi.fn();
     const rows = discordAlertRows(settings, false, update);
-    expect(rows).toHaveLength(17);
+    expect(rows).toHaveLength(18);
     expect(rows[0]).toMatchObject({ key: "default", kind: "status", statusLabel: "Fallback" });
-    expect(new Set(rows.map(row => row.key)).size).toBe(17);
+    expect(new Set(rows.map(row => row.key)).size).toBe(18);
     for (const row of rows.slice(1)) {
       expect(row.kind).toBe("alert");
       if (row.kind !== "alert") throw new Error("Missing toggle");
       row.onChange(false);
       expect(update).toHaveBeenLastCalledWith(row.key, false);
     }
-    expect(rows.slice(-2).map(row => row.label)).toEqual(["Big Als", "Jewelry Store"]);
-    expect(discordAlertStatus(settings, false)).toBe("14/16 active");
+    expect(rows.slice(-3).map(row => row.label)).toEqual(["Big Als", "Jewelry Store", "Banking requests"]);
+    expect(discordAlertStatus(settings, false)).toBe("15/17 active");
   });
 
   it("shows missing data as loading or unavailable without offering a delivery toggle", () => {

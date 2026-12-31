@@ -473,6 +473,40 @@ The Worker requires `DISCORD_PUBLIC_KEY` and `DISCORD_GUILD_ID`; registration
 requires `DISCORD_BOT_TOKEN` and `DISCORD_APPLICATION_ID`, plus `DISCORD_GUILD_ID`
 for guild registration. No database migration is needed for this command.
 
+## Discord: `/withdraw`
+
+`/withdraw amount [deadline] [dm]` privately asks the bankers for money from the
+caller's own faction balance. The bot never moves money itself.
+
+- `amount` (required): `16m`, `1.5b`, `500k`, `16,000,000`, or `full` for the whole balance.
+- `deadline` (optional): 15 minutes, 30 minutes, 1 hour or 2 hours. There is no deadline by default.
+- `dm` (optional): sends the member a DM when a banker claims the request. Off by default.
+
+The caller is matched to a current faction member in the same way as `/bal`, and an
+amount above their balance is refused. If Torn's balance lookup is down, a specific
+amount still goes through with the balance marked "Not verified". A member can have
+one unclaimed request at a time and can cancel it until it is claimed. Running the
+command again shows the open request.
+
+The bankers' card shows the member's name and Torn ID, amount, balance, deadline,
+whether a DM was requested, a **Give money** link and a **Claim** button. The first
+banker to claim is expected to send the money, so there is no second step or undo.
+Claiming stops working at the deadline. The 15-minute maintenance run marks overdue
+cards as expired and deletes closed requests after 30 days.
+
+Setup:
+
+1. Apply migration `0214_create_bank_requests.sql` before deploying the Worker and dashboard.
+2. Give the bot View Channel, Send Messages and Embed Links in the bankers' private
+   channel. To ping the role, it must be mentionable or the bot needs Mention Everyone there.
+3. In **Admin → Discord → Discord alerts → Banking requests**, choose the channel and
+   the Banker role under **Edit mentions**. Requests are refused until a channel is
+   chosen, and never use the default fallback. Turning the alert off stops new requests.
+4. Run `npm run discord:commands:guild` (or `npm run discord:commands:global` if using
+   global registration) to publish `/withdraw`.
+
+Anyone who can see the channel can claim requests, so limit its access to bankers.
+
 ## Discord: `/war me`
 
 In the configured faction Discord server, `/war me` privately shows the caller's

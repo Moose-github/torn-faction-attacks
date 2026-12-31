@@ -9,7 +9,7 @@ describe("Discord alert catalog compatibility", () => {
       "retaliation_board", "enemy_push", "target_travel_tracker", "home_travel_tracker",
       "enemy_scouting_report", "xanax_competition", "termed_war_auto_end",
       "shoplifting_security_alert:big_als", "shoplifting_security_alert:jewelry_store",
-      "chain_watch_missed_check_in", "chain_watch_unfilled_slot", "item_stock_low",
+      "chain_watch_missed_check_in", "chain_watch_unfilled_slot", "item_stock_low", "bank_request",
     ]);
   });
 
@@ -31,10 +31,10 @@ describe("Discord alert catalog compatibility", () => {
       "chain_watch_unfilled_slot", "chain_watch_missed_check_in", "retaliation_board", "enemy_push",
       "target_travel_tracker", "home_travel_tracker", "item_stock_low", "enemy_scouting_report",
       "xanax_competition", "termed_war_auto_end", "shoplifting_security_alert:big_als",
-      "shoplifting_security_alert:jewelry_store",
+      "shoplifting_security_alert:jewelry_store", "bank_request",
     ]);
     expect(DISCORD_ALERT_CHANNEL_ROUTES.map(route => route.key)).toEqual(["default", ...DISCORD_ALERTS.map(alert => alert.key)]);
-    expect(new Set(DISCORD_ALERTS.map(alert => alert.key)).size).toBe(16);
+    expect(new Set(DISCORD_ALERTS.map(alert => alert.key)).size).toBe(17);
   });
 
   it("reads older Worker responses including the two shop alerts without inventing missing settings", () => {

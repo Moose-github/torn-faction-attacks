@@ -160,7 +160,7 @@ describe("Discord alert settings", () => {
       { shop_key: "big_als", shop_name: "Big Als", enabled: false, configurable: true },
       { shop_key: "jewelry_store", shop_name: "Jewelry Store", enabled: true, configurable: true },
     ]);
-    expect(Object.keys(body.settings_by_key)).toHaveLength(16);
+    expect(Object.keys(body.settings_by_key)).toHaveLength(17);
   });
 
   it.each(DISCORD_ALERTS)("updates $key through the common mutation without changing other alerts", async ({ key }) => {

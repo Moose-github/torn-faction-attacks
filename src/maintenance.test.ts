@@ -51,6 +51,8 @@ vi.mock("./retaliationDiscordMessages", async (importOriginal) => ({
   cleanupRetaliationMessages: vi.fn(),
 }));
 
+vi.mock("./discordWithdraw", () => ({ maintainBankRequests: vi.fn(async () => 0) }));
+
 vi.mock("./memberDiscordLinks", () => ({ retryMissingMemberDiscordLinks: vi.fn() }));
 
 vi.mock("./tornApiUsage", async (importOriginal) => ({

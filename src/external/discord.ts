@@ -19,6 +19,21 @@ export async function finishDeferredReply(interaction: DiscordInteraction, respo
   }
 }
 
+/** Sends an extra reply to an interaction that has already been answered. */
+export async function sendInteractionFollowUp(interaction: DiscordInteraction, response: DiscordInteractionResponse, command: string) {
+  try {
+    const result = await fetchExternal(
+      discordApiUrl(`/webhooks/${interaction.application_id}/${interaction.token}`),
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(response.data) },
+      { timeoutMs: 10_000 },
+    );
+    await assertExternalResponseOk(result, "Discord interaction");
+  } catch (error) {
+    // Transport errors can include the interaction token in the URL.
+    console.error(`Unable to send ${command} follow-up`, error instanceof ExternalApiError ? error.status : "transport error");
+  }
+}
+
 export async function postDiscordBotJsonAndRead<T>(
   botToken: string,
   path: string,

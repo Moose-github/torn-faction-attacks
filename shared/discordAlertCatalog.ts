@@ -13,6 +13,7 @@ export const DISCORD_ALERT_KEYS = {
   xanaxCompetition: "xanax_competition",
   termedWarAutoEnd: "termed_war_auto_end",
   itemStockLow: "item_stock_low",
+  bankRequest: "bank_request",
   bigAlsShoplifting: "shoplifting_security_alert:big_als",
   jewelryStoreShoplifting: "shoplifting_security_alert:jewelry_store",
 } as const;
@@ -165,6 +166,15 @@ export const DISCORD_ALERTS = [
     configurable: true,
     admin: { label: "Item stock low", description: "Alerts once when available medical stock is at or below its threshold, until restocked.", order: 10 },
   },
+  {
+    key: DISCORD_ALERT_KEYS.bankRequest,
+    name: "Banking requests",
+    description: "Faction money withdrawal requests for bankers.",
+    subscribable: false,
+    defaultEnabled: true,
+    configurable: true,
+    admin: { label: "Banking requests", description: "Posts /withdraw requests for bankers to claim. Needs its own private channel and never uses the default fallback. Turning this off stops new requests.", order: 16 },
+  },
 ] as const;
 
 export const DISCORD_ADMIN_ALERTS = [...DISCORD_ALERTS].sort((a, b) => a.admin.order - b.admin.order);
@@ -181,6 +191,11 @@ export const DISCORD_ALERT_CHANNEL_ROUTES = [
   },
   ...DISCORD_ALERTS,
 ] as const;
+
+/** Banking requests are private, so they must never reach the shared default channel. */
+export function discordAlertUsesDefaultRoute(key: string): boolean {
+  return key !== DISCORD_ALERT_KEYS.bankRequest;
+}
 
 export type DiscordAlertRouteKey = DiscordAlertKey | typeof DISCORD_DEFAULT_ALERT_ROUTE_KEY;
 

@@ -12,6 +12,7 @@ import { Env, TornFactionMember } from "./types";
 import { d1Changes, json, nowSeconds } from "./utils";
 import { reconcileXanaxCompetitionRollover } from "./xanaxCompetition";
 import { cleanupRetaliationMessages } from "./retaliationDiscordMessages";
+import { maintainBankRequests } from "./discordWithdraw";
 
 type MaintenanceTaskMetrics = {
   writeStatements: number;
@@ -101,6 +102,10 @@ function buildScheduledMaintenanceTasks(
     {
       name: "retaliation message retention",
       run: async () => ({ writeStatements: 1, changedRows: await cleanupRetaliationMessages(env) }),
+    },
+    {
+      name: "bank request expiry",
+      run: async () => ({ writeStatements: 2, changedRows: await maintainBankRequests(env) }),
     },
     {
       name: "daily stats attention audit",

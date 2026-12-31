@@ -2,6 +2,7 @@ import React from "react";
 import { getAdminDiscordRouteDestinations, updateAdminDiscordRoute } from "../../api/admin";
 import type { AdminDiscordAlertSettingsResponse, DiscordAlertRouteSummary } from "../../api/types";
 import type { DiscordRouteDestinationsResponse } from "../../../../shared/discordRouteAdmin";
+import { discordAlertUsesDefaultRoute } from "../../../../shared/discordAlertCatalog";
 import "./DiscordRouteActions.css";
 
 export function DiscordRouteActions({ alertKey, label, route, disabled, testBusy, onTest, onSaved, runAdminAction }: {
@@ -68,7 +69,7 @@ export function DiscordRouteActions({ alertKey, label, route, disabled, testBusy
       <label>
         <span>Send to</span>
         <select autoFocus aria-label={`Destination for ${label}`} value={selected} disabled={disabled} onChange={event => setSelected(event.target.value)}>
-          <option value="">{alertKey === "default" ? "No default route" : "Use default fallback"}</option>
+          <option value="">{alertKey === "default" ? "No default route" : discordAlertUsesDefaultRoute(alertKey) ? "Use default fallback" : "No channel"}</option>
           {unlistedCurrent ? <option value={route.target_id} disabled>
             Current: {route.thread_name ?? route.channel_name ?? route.target_id}{loading ? "" : " (not listed)"}
           </option> : null}

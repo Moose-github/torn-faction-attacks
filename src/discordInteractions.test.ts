@@ -19,7 +19,7 @@ import type { Env, WarRow } from "./types";
 
 describe("Discord interactions", () => {
   it("registers bot and alert slash commands", () => {
-    expect(discordApplicationCommands().map((command) => command.name)).toEqual(["bal", "verify", "war", "chain-watch", "bot", "alerts", "lookup"]);
+    expect(discordApplicationCommands().map((command) => command.name)).toEqual(["bal", "withdraw", "verify", "war", "chain-watch", "bot", "alerts", "lookup"]);
     expect(discordApplicationCommands().find(command => command.name === "verify"))
       .toMatchObject({ dm_permission: false, options: [{ name: "user", type: 6, required: false }] });
     expect(discordApplicationCommands().find((command) => command.name === "bal"))

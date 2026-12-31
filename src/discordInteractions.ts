@@ -4,6 +4,7 @@ import { completeDeferredWatchInteraction, deferredWatchResponse, handleWatchInt
 import { DISCORD_COMMAND_NAMES, DISCORD_COMPONENT_IDS } from "./discordCommands";
 import { balanceResponse, completeDeferredBalanceInteraction, isBalanceInteraction } from "./discordBalance";
 import { verifyResponse } from "./discordVerify";
+import { completeDeferredWithdrawInteraction, handleWithdrawComponent, isWithdrawComponent, isWithdrawInteraction, withdrawResponse } from "./discordWithdraw";
 import { finishDeferredReply } from "./external/discord";
 import { completeDeferredWarMeInteraction, isWarMeInteraction, warMeResponse } from "./discordWarStats";
 import {
@@ -80,7 +81,7 @@ type DiscordInteractionUser = {
 type DiscordOption = {
   name: string;
   type: number;
-  value?: string | number;
+  value?: string | number | boolean;
   focused?: boolean;
   options?: DiscordOption[];
 };
@@ -232,6 +233,18 @@ export async function handleDiscordInteractions(request: Request, env: Env, ctx?
       ctx.waitUntil(completeDeferredBalanceInteraction(interaction, env));
       return json({ type: 5, data: { flags: DISCORD_FLAG_EPHEMERAL } });
     }
+    if (ctx && interaction.application_id && interaction.token && isWithdrawInteraction(interaction)) {
+      ctx.waitUntil(completeDeferredWithdrawInteraction(interaction, env));
+      return json({ type: 5, data: { flags: DISCORD_FLAG_EPHEMERAL } });
+    }
+    if (isWithdrawComponent(interaction)) {
+      const { response, after } = await handleWithdrawComponent(interaction, env);
+      if (after) {
+        if (ctx) ctx.waitUntil(after());
+        else await after();
+      }
+      return json(response);
+    }
     if (ctx && interaction.application_id && interaction.token && isWarMeInteraction(interaction)) {
       ctx.waitUntil(completeDeferredWarMeInteraction(interaction, env));
       return json({ type: 5, data: { flags: DISCORD_FLAG_EPHEMERAL } });
@@ -325,6 +338,7 @@ async function routeDiscordCommand(
 
   if (isWarMeInteraction(interaction)) return warMeResponse(interaction, env);
   if (isBalanceInteraction(interaction)) return balanceResponse(interaction, env);
+  if (isWithdrawInteraction(interaction)) return withdrawResponse(interaction, env);
   if (command === DISCORD_COMMAND_NAMES.verify) return verifyResponse(interaction, env);
 
   if (command === DISCORD_COMMAND_NAMES.alerts) {
@@ -541,6 +555,7 @@ function botHelpResponse(): DiscordInteractionResponse {
         title: "Butt Dashboard Bot",
         description: [
           "`/bal` - privately show your faction money balance",
+          "`/withdraw amount [deadline] [dm]` - privately ask the bankers for money from your faction balance",
           "`/verify` - update your Torn nickname and roles. Administrators can select a user.",
           "`/war me` - privately show your ongoing war attacks and respect",
           "`/lookup player_id` - look up a Torn player",

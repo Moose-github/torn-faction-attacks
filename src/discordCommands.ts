@@ -4,6 +4,7 @@ export const CHAIN_WATCH_COMMANDS_PUBLIC_FOR_TESTING = true;
 
 export const DISCORD_COMMAND_NAMES = {
   balance: "bal",
+  withdraw: "withdraw",
   verify: "verify",
   bot: "bot",
   alerts: "alerts",
@@ -21,14 +22,19 @@ export const DISCORD_COMPONENT_IDS = {
   alertsManageSelect: "discord:alerts:manage:select",
   alertsManageClear: "discord:alerts:manage:clear",
   alertsManageSubmitPrefix: "discord:alerts:manage:submit:",
+  withdrawClaimPrefix: "discord:withdraw:claim:",
+  withdrawCancelPrefix: "discord:withdraw:cancel:",
 } as const;
 
 export const DISCORD_COMMAND_OPTION_TYPES = {
   subCommand: 1,
   string: 3,
   integer: 4,
+  boolean: 5,
   user: 6,
 } as const;
+
+export const WITHDRAW_DEADLINE_MINUTES = [15, 30, 60, 120] as const;
 
 export type DiscordApplicationCommand = {
   name: string;
@@ -46,6 +52,7 @@ type DiscordCommandOption = {
   min_value?: number;
   max_value?: number;
   autocomplete?: boolean;
+  choices?: Array<{ name: string; value: number }>;
   options?: DiscordCommandOption[];
 };
 
@@ -55,6 +62,23 @@ export function discordApplicationCommands(): DiscordApplicationCommand[] {
       name: DISCORD_COMMAND_NAMES.balance,
       description: "Privately show your faction money balance",
       dm_permission: false,
+    },
+    {
+      name: DISCORD_COMMAND_NAMES.withdraw,
+      description: "Privately ask the bankers to send you money from your faction balance",
+      dm_permission: false,
+      options: [
+        { type: DISCORD_COMMAND_OPTION_TYPES.string, name: "amount", description: "For example 16m, 1.5b, 500k, or full for your whole balance", required: true },
+        {
+          type: DISCORD_COMMAND_OPTION_TYPES.integer,
+          name: "deadline",
+          description: "Don't send after this long (default: no deadline)",
+          choices: WITHDRAW_DEADLINE_MINUTES.map(minutes => ({
+            name: minutes < 60 ? `${minutes} minutes` : minutes === 60 ? "1 hour" : `${minutes / 60} hours`, value: minutes,
+          })),
+        },
+        { type: DISCORD_COMMAND_OPTION_TYPES.boolean, name: "dm", description: "Send you a DM when a banker claims it (default: no)" },
+      ],
     },
     {
       name: DISCORD_COMMAND_NAMES.verify,
