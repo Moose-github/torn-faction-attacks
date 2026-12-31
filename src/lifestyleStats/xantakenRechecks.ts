@@ -244,13 +244,23 @@ export async function processXantakenRechecks(
   let confirmedZero = 0;
   let needsRepair = 0;
   let failed = 0;
+  let snapshotsChanged = false;
+  const onSnapshotChanged = () => {
+    snapshotsChanged = true;
+  };
 
   for (const row of rows) {
-    const result = await processXantakenRecheck(env, row, now);
+    const result = await processXantakenRecheck(env, row, now, onSnapshotChanged);
     if (result === "auto_fixed") autoFixed += 1;
     if (result === "confirmed_zero") confirmedZero += 1;
     if (result === "needs_repair") needsRepair += 1;
     if (result === "failed") failed += 1;
+  }
+
+  if (snapshotsChanged) {
+    // Achievements show the latest complete dates, never the rechecked ones.
+    await refreshMemberAchievementSummaries(env);
+    await bumpMemberLifestyleCacheVersion(env);
   }
 
   return {
@@ -287,6 +297,7 @@ async function processXantakenRecheck(
   env: Env,
   row: XantakenRecheckRow,
   now: number,
+  onSnapshotChanged: () => void,
 ): Promise<XantakenRecheckStatus> {
   try {
     const fetched = await runWithTornKeyPool(env, {
@@ -352,6 +363,7 @@ async function processXantakenRecheck(
         member_name: row.member_name,
         snapshot_date: row.snapshot_date,
       }, fixed);
+      onSnapshotChanged();
       await updateRecentPersonalStatsFromRecheck(env, row, fixed);
     }
 
@@ -366,17 +378,10 @@ async function processXantakenRecheck(
         keySource: stats.personalstats_key_source,
         error: null,
       });
-      await refreshMemberAchievementSummaries(env, row.snapshot_date);
-      await bumpMemberLifestyleCacheVersion(env);
       await evaluateXantakenSnapshotForRechecks(env, row.member_id, row.snapshot_date);
       const next = nextDate(row.snapshot_date);
       await queueImpossibleXantakenDeltaIfNeeded(env, row.member_id, next);
       return "auto_fixed";
-    }
-
-    if (fixedKeys.length > 0) {
-      await refreshMemberAchievementSummaries(env, row.snapshot_date);
-      await bumpMemberLifestyleCacheVersion(env);
     }
 
     if (row.reason === "stale_stats_recheck") {

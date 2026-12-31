@@ -212,7 +212,7 @@ describe("xantaken rechecks", () => {
         personalstats_bucket_date: "2026-08-06",
       }),
     );
-    expect(mocks.refreshMemberAchievementSummaries).toHaveBeenCalledWith(fixture.env, "2026-08-06");
+    expect(mocks.refreshMemberAchievementSummaries).toHaveBeenCalledExactlyOnceWith(fixture.env);
     expect(mocks.bumpMemberLifestyleCacheVersion).toHaveBeenCalledTimes(1);
   });
 
