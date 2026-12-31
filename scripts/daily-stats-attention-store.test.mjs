@@ -8,7 +8,6 @@ import { readPersonalStatsCoverageGaps } from "../src/dataHealth/queries";
 
 const schema = readFileSync(new URL("../schema/current.sql", import.meta.url), "utf8");
 const migration = readFileSync(new URL("../migrations/0206_save_daily_stats_attention.sql", import.meta.url), "utf8");
-const beforeMigration = schema.slice(0, schema.indexOf("-- Saved missing member/date pairs"));
 let db, env, sqlCalls, failBatch;
 const now = () => Date.now() / 1000;
 function binding() {
@@ -205,7 +204,13 @@ it("bootstraps existing historical gaps once and creates the same schema as a fr
   const currentObjects = db.prepare("SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all();
   db.close();
   db = new DatabaseSync(":memory:");
-  db.exec(beforeMigration);
+  // Remove only this migration's objects: later features may be appended to
+  // the canonical schema and must survive this migration comparison.
+  db.exec(schema);
+  for (const { name } of db.prepare("SELECT name FROM sqlite_schema WHERE type='trigger' AND name GLOB 'daily_attention_*'").all()) {
+    db.exec(`DROP TRIGGER ${name}`);
+  }
+  db.exec("DROP TABLE daily_stats_attention_gaps; DROP INDEX idx_daily_stats_issue_acceptances_date;");
   member(); member(102);
   snapshot(102, "2020-01-02");
   queue(101, "2020-01-03");
