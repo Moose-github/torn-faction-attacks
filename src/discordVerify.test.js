@@ -4,12 +4,12 @@ import { discordMentionsDatabase } from "../scripts/discord-mentions-test-databa
 import { verificationDraft } from "../shared/discordVerification";
 import { handleVerifiedDiscordInteraction } from "./discordInteractions";
 import { getVerificationConfig, saveVerificationConfig } from "./discordVerificationSettings";
-import { fetchTrackedTornResponse } from "./external/torn";
+import { fetchTrackedTornJson, fetchTrackedTornResponse } from "./external/torn";
 
 vi.mock("./tornKeyPool", () => ({
   withTornKeyPool: (_env, options) => options.run({ key: "fixture", keySource: "test" }),
 }));
-vi.mock("./external/torn", () => ({ fetchTrackedTornResponse: vi.fn() }));
+vi.mock("./external/torn", () => ({ fetchTrackedTornJson: vi.fn(), fetchTrackedTornResponse: vi.fn() }));
 
 const caller = "1168319686270795856";
 const target = "1168319686270795857";
@@ -84,6 +84,36 @@ describe("verification settings", () => {
     expect(verificationDraft(refreshed, roles).settings.positions).toEqual([
       { position: "New position", roleIds: [] }, { position: "Prospect", roleIds: [] },
     ]);
+  });
+  it.each([
+    ["by permission count", { wombat: 5, "forgot to shave": 5, badass: 0, prospect: 9, "co-leader": 1 },
+      ["Leader", "Co-leader", "Prospect", "Forgot to Shave", "Wombat", "BadAss", "Retired"]],
+    ["alphabetically without permissions", null,
+      ["Leader", "Co-leader", "BadAss", "Forgot to Shave", "Prospect", "Retired", "Wombat"]],
+  ])("lists leaders first, then positions %s", (_name, positionPermissions, expected) => {
+    const settings = { ...defaults, positions: ["Wombat", "Retired", "Co-leader", "BadAss"].map(position => ({ position, roleIds: [] })) };
+    const draft = verificationDraft({
+      revision: 1, settings, rosterPositions: ["Prospect", "Leader", "Forgot to Shave"], positionPermissions,
+    }, roles);
+    expect(draft.settings.positions.map(row => row.position)).toEqual(expected);
+  });
+  it("counts Torn permissions with the server key and still loads when Torn fails", async () => {
+    db.env.TORN_API_KEY = "fixture-key";
+    fetchTrackedTornJson.mockResolvedValueOnce({ positions: [
+      { name: "HR Manager", is_default: false, abilities: ["Kick Members", "Money Giving"] },
+      { name: "Recruit", is_default: true, abilities: [] }, { name: "Broken" },
+    ] });
+    expect((await (await getVerificationConfig(db.env)).json()).positionPermissions).toEqual({ "hr manager": 2, recruit: 0 });
+    const [, url, init] = fetchTrackedTornJson.mock.calls.at(-1);
+    expect(url).toBe("https://api.torn.com/v2/faction/positions");
+    expect(init.headers.Authorization).toBe("ApiKey fixture-key");
+
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    fetchTrackedTornJson.mockRejectedValueOnce(new Error("fixture-key"));
+    const config = await (await getVerificationConfig(db.env)).json();
+    expect(config).toMatchObject({ ok: true, settings: defaults, positionPermissions: null });
+    expect(log.mock.calls.flat().join(" ")).not.toContain("fixture-key");
+    log.mockRestore();
   });
   it.each(["111111", "200002", "300000", "300001", "999999"])("rejects invalid member role %s", async memberRoleId => {
     expect((await save({ ...defaults, memberRoleId }, 1)).status).toBe(400);

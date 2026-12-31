@@ -1,7 +1,9 @@
 import { positionKey, verificationRoleIds, type VerificationSettings } from "../shared/discordVerification";
 import { isRecord, readJsonObject } from "./backend/request";
-import { HOME_FACTION_ID } from "./constants";
+import { HOME_FACTION_ID, TORN_FACTION_API_BASE_URL } from "./constants";
 import { readGuildRoles } from "./discordMentionSettings";
+import { ExternalApiError } from "./external/http";
+import { fetchTrackedTornJson } from "./external/torn";
 import type { Env } from "./types";
 import { json } from "./utils";
 
@@ -18,16 +20,39 @@ export async function readVerificationSettings(env: Env) {
   return { revision: row?.revision ?? 0, settings };
 }
 
+// The order is cosmetic, so a Torn failure must not stop the settings from loading.
+async function readPositionPermissions(env: Env): Promise<Record<string, number> | null> {
+  try {
+    // This endpoint requires the faction's server key, not a pooled player key.
+    const key = (typeof env.TORN_API_KEY === "string" ? env.TORN_API_KEY : await env.TORN_API_KEY?.get())?.trim();
+    if (!key) return null;
+    const data = await fetchTrackedTornJson<unknown>(
+      env,
+      `${TORN_FACTION_API_BASE_URL}/positions`,
+      { method: "GET", headers: { Accept: "application/json", Authorization: `ApiKey ${key}` } },
+      { feature: "discord-verify-positions", keySource: "env:TORN_API_KEY", timeoutMs: 5000 },
+    );
+    if (!isRecord(data) || !Array.isArray(data.positions)) return null;
+    return Object.fromEntries(data.positions.flatMap((entry: unknown) =>
+      isRecord(entry) && typeof entry.name === "string" && Array.isArray(entry.abilities)
+        ? [[positionKey(entry.name), entry.abilities.length]] : []));
+  } catch (error) {
+    console.error("Unable to read faction positions", error instanceof ExternalApiError ? error.status : "request error");
+    return null;
+  }
+}
+
 export async function getVerificationConfig(env: Env) {
   if (!env.DISCORD_GUILD_ID) return json({ ok: false, error: "Discord server is not configured." }, 503);
-  const [config, roster] = await Promise.all([
+  const [config, roster, positionPermissions] = await Promise.all([
     readVerificationSettings(env),
     env.DB.prepare(`
       SELECT DISTINCT trim(position) AS position FROM home_faction_members
       WHERE faction_id = ? AND is_current = 1 AND trim(position) <> ''
     `).bind(HOME_FACTION_ID).all<{ position: string }>(),
+    readPositionPermissions(env),
   ]);
-  return json({ ok: true, ...config, rosterPositions: roster.results.map(row => row.position) });
+  return json({ ok: true, ...config, rosterPositions: roster.results.map(row => row.position), positionPermissions });
 }
 
 function validSettings(value: unknown): value is VerificationSettings {

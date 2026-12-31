@@ -12,6 +12,8 @@ export type VerificationConfig = {
   revision: number;
   settings: VerificationSettings | null;
   rosterPositions: string[];
+  /** Torn permission count by position key. Missing when Torn could not be read. */
+  positionPermissions?: Record<string, number> | null;
 };
 
 const initialRoles: Record<string, string> = {
@@ -40,6 +42,14 @@ export function positionKey(position: string) {
   return position.trim().toLowerCase();
 }
 
+// Torn doesn't rank positions. List the two leadership positions first, then those with the most permissions.
+function comparePositions(permissions: VerificationConfig["positionPermissions"]) {
+  const leadership = ({ position }: PositionRoles) => ["co-leader", "leader"].indexOf(positionKey(position));
+  const count = ({ position }: PositionRoles) => permissions?.[positionKey(position)] ?? -1;
+  return (a: PositionRoles, b: PositionRoles) =>
+    leadership(b) - leadership(a) || count(b) - count(a) || a.position.localeCompare(b.position);
+}
+
 // Match names only for the first draft. A rename or a deliberate empty mapping must survive reloads.
 export function verificationDraft(config: VerificationConfig, roles: DiscordMentionRole[]) {
   const unmatched: string[] = [];
@@ -63,7 +73,7 @@ export function verificationDraft(config: VerificationConfig, roles: DiscordMent
     if (key && !positions.has(key)) positions.set(key, { position, roleIds: [] });
   }
   return {
-    settings: { ...settings, positions: [...positions.values()].sort((a, b) => a.position.localeCompare(b.position)) },
+    settings: { ...settings, positions: [...positions.values()].sort(comparePositions(config.positionPermissions)) },
     unmatched: [...new Set(unmatched)],
   };
 }

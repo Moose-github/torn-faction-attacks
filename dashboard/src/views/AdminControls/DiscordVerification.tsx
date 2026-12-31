@@ -42,7 +42,7 @@ function RolePicker({ label, roles, ids, single, onChange }: RolePickerProps) {
   return <div className="verify-picker" ref={picker} onKeyDown={event => {
     if (event.key === "Escape") { close(); toggle.current?.focus(); }
   }}>
-    <button type="button" ref={toggle} aria-label={`Choose roles for ${label}`} aria-expanded={open}
+    <button type="button" ref={toggle} className={ids.length ? undefined : "unassigned"} aria-label={`Choose roles for ${label}`} aria-expanded={open}
       onClick={() => open ? close() : setOpen(true)}>
       <span>{ids.length ? names.map((name, index) => name ? `@${name}` : `Unavailable (${ids[index]})`).join(", ") : "Unassigned"}</span>
       <ChevronDown size={15} aria-hidden />
@@ -151,6 +151,7 @@ export function DiscordVerification({ mentions }: { mentions: ReturnType<typeof 
       {!config.revision && <p>Review and save these roles to enable verification.</p>}
       {!!initial?.unmatched.length && !draft && !mentions.loading && !roleError &&
         <p className="admin-mention-error">No unique role match for {initial.unmatched.join(", ")}. Choose roles manually.</p>}
+      {!config.positionPermissions && <p>Torn permissions are unavailable, so positions are listed alphabetically.</p>}
       <table>
         <thead><tr><th>Torn position</th><th>Additional Discord roles</th></tr></thead>
         <tbody>{settings.positions.map(row => <tr key={row.position}>

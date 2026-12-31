@@ -434,7 +434,8 @@ using the existing Discord bot token, application ID and guild ID. Give the bot
 Manage Roles and Manage Nicknames and place it above the roles and members it manages.
 
 In **Admin → Discord → Verification**, review the role matches and save
-to enable the command. The initial draft matches unique role names. Saved settings
+to enable the command. Leader and Co-leader come first, then positions with the most
+Torn permissions. The initial draft matches unique role names. Saved settings
 use Discord IDs. Linked guests receive a nickname update only. Home faction
 members also receive the member role and up to 20 additional roles for their position.
 The bot treats the selected roles as managed by verification, including roles

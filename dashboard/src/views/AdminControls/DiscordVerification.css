@@ -41,6 +41,9 @@
   vertical-align: top;
 }
 .admin-verification thead th { background: var(--panel-muted-bg); color: var(--text-muted); }
+/* Shared table styles stripe and highlight only some cells, which clashes with the pickers. */
+.admin-verification tbody tr, .admin-verification tbody th, .admin-verification tbody td { background: none !important; }
+.admin-verification tbody th { position: static; box-shadow: none; }
 .admin-verification th:first-child { width: 36%; }
 .admin-verification th[scope="row"] { padding-top: 15px; color: var(--text-main); font-weight: 600; text-transform: none; font-size: .84rem; }
 .verify-picker > button, .verify-options {
@@ -56,7 +59,8 @@
   overflow-wrap: anywhere;
 }
 .verify-picker > button { cursor: pointer; }
-.verify-picker > button:hover, .verify-picker > button[aria-expanded="true"] { border-color: var(--accent); }
+.verify-picker > button.unassigned { background: var(--panel-muted-bg); border-color: var(--border-faint); color: var(--text-muted); font-style: italic; opacity: .7; }
+.verify-picker > button:hover, .verify-picker > button[aria-expanded="true"] { border-color: var(--accent); opacity: 1; }
 .verify-picker svg { flex: none; }
 .verify-options { margin-top: 5px; }
 .verify-options input[type="search"] { width: 100%; min-width: 0; margin-bottom: 10px; }
