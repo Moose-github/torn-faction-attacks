@@ -7,16 +7,11 @@ import {
   cancelMemberLifestyleRepairJob,
   createEvent,
   createMemberLifestyleRepairJob,
-  AdminDiscordAlertSettingsResponse,
-  DiscordAlertRouteSummary,
-  DiscordTravelTrackerTargetResponse,
   EnemyStatsImagePreviewType,
   endActiveWar,
   exportWarAttacksCsv,
   fetchTornWarReport,
-  getDiscordTravelTrackerTarget,
   getAdminXanaxCompetition,
-  getAdminDiscordAlertSettings,
   getHomeFactionReportExemptions,
   getMemberLifestyleRepairJobs,
   getWars,
@@ -53,17 +48,14 @@ import {
 } from "../../api";
 import { PanelHeader } from "../../components/Common";
 import { formatLongDateTime, formatNumber } from "../../utils/format";
-import { DiscordAdminControls, DiscordTravelTargetForm } from "./DiscordAdminControls";
+import { AdminActionResult, useAdminAction } from "./adminActions";
+import { AdminTabs } from "./AdminTabs";
 import { RankedWarResearch } from "./RankedWarResearch";
 
-import type { DiscordAlertSettingsMap } from "../../../../shared/discordAlertSettings";
-import { discordAlertSettingsFromResponse } from "../../../../shared/discordAlertSettingsCompatibility";
-
-type AdminTabKey = "operations" | "discord" | "wars" | "reporting" | "maintenance" | "research";
+type AdminTabKey = "operations" | "wars" | "reporting" | "maintenance" | "research";
 
 const ADMIN_TABS: Array<{ key: AdminTabKey; label: string }> = [
   { key: "operations", label: "Access management" },
-  { key: "discord", label: "Discord" },
   { key: "wars", label: "Wars & Events" },
   { key: "reporting", label: "Reporting" },
   { key: "maintenance", label: "Maintenance" },
@@ -126,20 +118,9 @@ export function AdminControls() {
   const [adminUsers, setAdminUsers] = React.useState<AdminUser[]>([]);
   const [adminUsersError, setAdminUsersError] = React.useState<string | null>(null);
   const [isLoadingAdmins, setIsLoadingAdmins] = React.useState(false);
-  const [discordTravelTargetForm, setDiscordTravelTargetForm] = React.useState<DiscordTravelTargetForm>({
-    factionId: "",
-    factionName: "",
-  });
-  const [discordTravelTarget, setDiscordTravelTarget] =
-    React.useState<DiscordTravelTrackerTargetResponse | null>(null);
-  const [isLoadingDiscordTravelTarget, setIsLoadingDiscordTravelTarget] = React.useState(false);
   const [xanaxCompetition, setXanaxCompetition] =
     React.useState<AdminXanaxCompetitionResponse | null>(null);
   const [isLoadingXanaxCompetition, setIsLoadingXanaxCompetition] = React.useState(false);
-  const [discordAlertSettings, setDiscordAlertSettings] = React.useState<DiscordAlertSettingsMap>({});
-  const [discordAlertRoutes, setDiscordAlertRoutes] =
-    React.useState<Record<string, DiscordAlertRouteSummary | null>>({});
-  const [isLoadingDiscordAlertSettings, setIsLoadingDiscordAlertSettings] = React.useState(false);
   const [xanaxSettingsForm, setXanaxSettingsForm] = React.useState({
     enabled: true,
     basePrize: "10000000",
@@ -175,10 +156,7 @@ export function AdminControls() {
     memberId: "",
     reason: "",
   });
-  const [isBusy, setIsBusy] = React.useState<string | null>(null);
-  const [result, setResult] = React.useState<{ label: string; data: unknown; warning?: string } | null>(null);
-  const actionInFlight = React.useRef(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const { isBusy, result, setResult, error, setError, runAdminAction } = useAdminAction();
   const [activeAdminTab, setActiveAdminTab] = React.useState<AdminTabKey>("operations");
   const adminTimeMode: AdminWarFormState["timeMode"] = useEpochTime ? "epoch" : "datetime";
 
@@ -300,28 +278,6 @@ export function AdminControls() {
     setAttackWindowForm((current) => convertAttackWindowFormTimeMode(current, timeMode));
   }
 
-  async function runAdminAction(label: string, action: () => Promise<unknown>, options: { refresh?: Array<() => Promise<void>> } = {}) {
-    if (actionInFlight.current) return;
-    actionInFlight.current = true;
-    setIsBusy(label);
-    setError(null);
-    setResult(null);
-
-    try {
-      const data = await action();
-      setResult({ label, data });
-      const refreshed = await Promise.allSettled((options.refresh ?? []).map(refresh => refresh()));
-      if (refreshed.some(refresh => refresh.status === "rejected")) {
-        setResult({ label, data, warning: "The action completed, but refreshed data could not be loaded. Reload the page before continuing." });
-      }
-    } catch (err) {
-      setError(`${label} failed: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      actionInFlight.current = false;
-      setIsBusy(null);
-    }
-  }
-
   async function loadAdminUsers() {
     setIsLoadingAdmins(true); setAdminUsersError(null);
     try { setAdminUsers((await listAdminUsers()).admins); }
@@ -364,20 +320,6 @@ export function AdminControls() {
 
   function runAccessAction(label: string, action: () => Promise<unknown>) {
     return runAdminAction(label, action, { refresh: [loadAdminUsers] });
-  }
-
-  function handleAdminTabKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, tabKey: AdminTabKey) {
-    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") {
-      return;
-    }
-
-    event.preventDefault();
-    const currentIndex = ADMIN_TABS.findIndex((tab) => tab.key === tabKey);
-    const nextIndex = event.key === "ArrowRight"
-      ? (currentIndex + 1) % ADMIN_TABS.length
-      : (currentIndex - 1 + ADMIN_TABS.length) % ADMIN_TABS.length;
-    setActiveAdminTab(ADMIN_TABS[nextIndex].key);
-    document.getElementById(`admin-tab-${ADMIN_TABS[nextIndex].key}`)?.focus();
   }
 
   function confirmRebuildAllStats(): boolean {
@@ -464,47 +406,11 @@ export function AdminControls() {
     }
   }
 
-  function applyDiscordAlertSettingsResponse(response: AdminDiscordAlertSettingsResponse) {
-    setDiscordAlertSettings(discordAlertSettingsFromResponse(response));
-    setDiscordAlertRoutes(response.routes ?? {});
-  }
-
-  async function loadDiscordAlertSettings() {
-    setIsLoadingDiscordAlertSettings(true);
-    try {
-      const response = await getAdminDiscordAlertSettings();
-      applyDiscordAlertSettingsResponse(response);
-    } catch {
-      setDiscordAlertSettings({});
-      setDiscordAlertRoutes({});
-    } finally {
-      setIsLoadingDiscordAlertSettings(false);
-    }
-  }
-
-  async function loadDiscordTravelTarget() {
-    setIsLoadingDiscordTravelTarget(true);
-    try {
-      const response = await getDiscordTravelTrackerTarget();
-      setDiscordTravelTarget(response);
-      setDiscordTravelTargetForm((current) => ({
-        factionId: current.factionId || String(response.manual_target?.faction_id ?? ""),
-        factionName: current.factionName || (response.manual_target?.faction_name ?? ""),
-      }));
-    } catch {
-      setDiscordTravelTarget(null);
-    } finally {
-      setIsLoadingDiscordTravelTarget(false);
-    }
-  }
-
   React.useEffect(() => {
     if (authSession?.access_level === "admin") {
       loadAdminUsers();
       loadLifestyleRepairJobs();
       loadReportExemptions();
-      loadDiscordAlertSettings();
-      loadDiscordTravelTarget();
       loadXanaxCompetition();
     }
   }, [authSession?.access_level]);
@@ -582,25 +488,14 @@ export function AdminControls() {
 
       {authSession?.access_level === "admin" ? (
       <>
-      <nav className="admin-tabs" role="tablist" aria-label="Admin control sections">
-        {ADMIN_TABS.map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            id={`admin-tab-${tab.key}`}
-            className="admin-tab-button"
-            role="tab"
-            disabled={isBusy !== null}
-            aria-selected={activeAdminTab === tab.key}
-            aria-controls={`admin-panel-${tab.key}`}
-            tabIndex={activeAdminTab === tab.key ? 0 : -1}
-            onClick={() => setActiveAdminTab(tab.key)}
-            onKeyDown={(event) => handleAdminTabKeyDown(event, tab.key)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </nav>
+      <AdminTabs
+        idPrefix="admin"
+        label="Admin control sections"
+        tabs={ADMIN_TABS}
+        active={activeAdminTab}
+        disabled={isBusy !== null}
+        onChange={setActiveAdminTab}
+      />
       {isBusy ? <p role="status" className="admin-action-notice">{isBusy}…</p> : null}
       {result ? <AdminActionResult result={result} /> : null}
       <section
@@ -687,23 +582,6 @@ export function AdminControls() {
         </section>
 
         </>
-        ) : null}
-
-        {activeAdminTab === "discord" ? (
-          <DiscordAdminControls
-            isBusy={isBusy}
-            discordTravelTargetForm={discordTravelTargetForm}
-            discordTravelTarget={discordTravelTarget}
-            isLoadingDiscordTravelTarget={isLoadingDiscordTravelTarget}
-            discordAlertSettings={discordAlertSettings}
-            discordAlertRoutes={discordAlertRoutes}
-            isLoadingDiscordAlertSettings={isLoadingDiscordAlertSettings}
-            setDiscordTravelTargetForm={setDiscordTravelTargetForm}
-            setError={setError}
-            applyDiscordAlertSettingsResponse={applyDiscordAlertSettingsResponse}
-            refreshTravelTarget={loadDiscordTravelTarget}
-            runAdminAction={runAdminAction}
-          />
         ) : null}
 
         {activeAdminTab === "wars" ? (
@@ -2029,26 +1907,6 @@ function AdminSettingsSection({ section, title, description, children }: {
       </div>
     </section>
   );
-}
-
-function AdminActionResult({ result }: { result: { label: string; data: unknown; warning?: string } }) {
-  const summary = summarizeAdminAction(result.label, result.data);
-  return <section className="panel admin-result-panel" aria-label="Action result">
-    <p role="status"><strong>{result.label}: completed.</strong> {summary}</p>
-    {result.warning ? <p role="alert">{result.warning}</p> : null}
-    <details><summary>Technical details</summary><pre>{JSON.stringify(result.data, null, 2)}</pre></details>
-  </section>;
-}
-
-function summarizeAdminAction(label: string, data: unknown): string {
-  if (!data || typeof data !== "object") return "";
-  const value = data as Record<string, unknown>;
-  if (typeof value.wars_processed === "number") return String(value.wars_processed) + " war/event records processed; " + (value.total_matching_attacks ?? 0) + " matching attacks.";
-  if (typeof value.matching_attack_count === "number") return String(value.matching_attack_count) + " attacks found; " + (value.returned_attack_count ?? 0) + " returned.";
-  if (label === "Export attacks CSV") return "Your CSV download is ready.";
-  if (label.startsWith("Preview")) return "The preview is ready. Expand technical details for returned data.";
-  if (label === "Queue Discord stats image resend") return "A Discord stats image resend has been queued for the current scouting war.";
-  return "";
 }
 
 type AdminWarFormState = {

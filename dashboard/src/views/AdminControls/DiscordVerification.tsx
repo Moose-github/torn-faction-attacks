@@ -3,6 +3,7 @@ import { ChevronDown, RefreshCw } from "lucide-react";
 import type { DiscordMentionRole } from "../../../../shared/discordAlertMentions";
 import { verificationDraft, verificationRoleIds, type VerificationConfig, type VerificationSettings } from "../../../../shared/discordVerification";
 import { getVerificationConfig, saveVerificationConfig } from "../../api/admin";
+import { PanelHeader } from "../../components/Common";
 import type { useDiscordMentionSettings } from "./DiscordAlertMentionEditor";
 import "./DiscordVerification.css";
 
@@ -126,10 +127,10 @@ export function DiscordVerification({ mentions }: { mentions: ReturnType<typeof 
     } finally { setBusy(false); }
   }
 
-  return <details className="panel admin-verification" onToggle={event => {
-    if (event.currentTarget.open && !config && !busy) void load();
-  }}>
-    <summary>Verification <ChevronDown size={18} aria-hidden /></summary>
+  React.useEffect(() => { void load(); }, []);
+
+  return <section className="panel admin-verification">
+    <PanelHeader title="Verification" />
     <div className="verify-actions">
       <p>Run <code>/verify</code> to update your account. Discord administrators can use <code>/verify user</code> for another member.</p>
       <button className="admin-alert-route-test" type="button" disabled={busy || mentions.loading} onClick={() => void mentions.load()}>
@@ -169,5 +170,5 @@ export function DiscordVerification({ mentions }: { mentions: ReturnType<typeof 
     </fieldset>}
     {error && <p className="admin-mention-error" role="alert">{error} <button type="button" className="admin-alert-route-test"
       onClick={() => void load()} disabled={busy}>Reload settings</button></p>}
-  </details>;
+  </section>;
 }

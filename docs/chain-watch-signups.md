@@ -118,7 +118,7 @@ Consecutive hours assigned to the same person form one shift, even across daily
 sheets. The first shift of a future watch also receives its reminder.
 
 If unconfirmed one minute before the shift, a fresh missed check-in message uses
-**Admin controls → Discord → Chain watch missed check-in**: its enabled setting,
+**Admin → Discord → Discord alerts → Chain watch missed check-in**: its enabled setting,
 channel/thread route (falling back to the default route), mentions and optional
 subscriptions. The reminder itself always goes to the sheet channel and does not
 depend on this alert toggle or route. No backup roles are selected automatically.
@@ -222,7 +222,7 @@ requests monitoring.
 
 ## Manual chain protection
 
-Admin Controls → Discord includes a persistent **Protect any active chain** switch.
+Admin → Discord → Other includes a persistent **Protect any active chain** switch.
 It defaults to off. When enabled, it requests the shared faction monitor independently
 of wars, events, and scheduled watches, and keeps waiting for new chains after a drop.
 Turning it off removes only this manual request; any active war, event, or watch

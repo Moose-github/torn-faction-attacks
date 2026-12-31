@@ -23,6 +23,7 @@ export type AppView =
   | "stockInvestments"
   | "dataHealth"
   | "settings"
+  | "discord"
   | "admin";
 
 export type AppRoute = {
@@ -54,6 +55,7 @@ export const PAGE_PATHS: Record<Exclude<AppView, "war">, string> = {
   stockInvestments: "/stock-roi",
   dataHealth: "/data-health",
   settings: "/settings",
+  discord: "/admin/discord",
   admin: "/admin",
 };
 
@@ -113,7 +115,7 @@ export function pathForView(view: AppView, warName?: string | null): string {
 }
 
 export function isAdminOnlyView(view: AppView): boolean {
-  return view === "admin" || view === "warPayouts" || view === "stockMarketStatus" || view === "factionArmory";
+  return view === "admin" || view === "discord" || view === "warPayouts" || view === "stockMarketStatus" || view === "factionArmory";
 }
 
 function safeDecodePathPart(value: string): string | null {

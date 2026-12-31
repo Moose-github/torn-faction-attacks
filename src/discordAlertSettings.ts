@@ -97,7 +97,7 @@ export async function testAdminDiscordAlertRouteFromRequest(request: Request, en
         embeds: [
           {
             title: "Discord alert route test",
-            description: `This message was sent from Admin controls for **${alert.name}**.`,
+            description: `This message was sent from the Discord admin page for **${alert.name}**.`,
             color: 0x2f80ed,
           },
         ],

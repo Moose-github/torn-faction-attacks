@@ -78,6 +78,9 @@ const GLOBAL_WAR_STATE_REFRESH_MS = 60_000;
 const AdminControls = React.lazy(() =>
   import("../views/AdminControls").then((module) => ({ default: module.AdminControls })),
 );
+const DiscordAdminControls = React.lazy(() =>
+  import("../views/AdminControls/DiscordAdminControls").then((module) => ({ default: module.DiscordAdminControls })),
+);
 const DataHealthPage = React.lazy(() =>
   import("../views/DataHealthCommandCenter").then((module) => ({ default: module.DataHealthPage })),
 );
@@ -837,6 +840,10 @@ function AppContents() {
           ) : view === "admin" ? (
             <LazyPage>
               <AdminControls />
+            </LazyPage>
+          ) : view === "discord" ? (
+            <LazyPage>
+              {isAdmin ? <DiscordAdminControls /> : null}
             </LazyPage>
           ) : view === "lifestyle" ? (
             <LazyPage>

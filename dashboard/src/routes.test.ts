@@ -6,6 +6,11 @@ it("protects the armory route as an admin page", () => {
   expect(isAdminOnlyView("factionArmory")).toBe(true);
 });
 
+it("protects the Discord route as an admin page", () => {
+  expect(parseAppRoute("/admin/discord")).toEqual({ view: "discord", warName: null });
+  expect(isAdminOnlyView("discord")).toBe(true);
+});
+
 describe("page routes", () => {
   it.each(["/unknown-page", "/unknown-page/"])(
     "falls back to the dashboard for %s",

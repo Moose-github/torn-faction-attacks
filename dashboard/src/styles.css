@@ -7030,6 +7030,10 @@ h2 {
   grid-template-columns: minmax(0, 1fr);
 }
 
+.admin-tab-workspace[hidden] {
+  display: none;
+}
+
 .admin-tab-workspace > * {
   min-width: 0;
 }

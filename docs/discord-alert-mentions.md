@@ -1,6 +1,6 @@
 # Discord alert mentions
 
-In **Admin controls → Discord**, use **Edit mentions** beside an alert to select
+In **Admin → Discord → Discord alerts**, use **Edit mentions** beside an alert to select
 up to 20 server roles and independently enable `@everyone` or `@here`. Save applies
 the selection to that alert; Cancel discards the draft. Clear the checkboxes and
 save to remove its role and broadcast mentions. **Refresh roles** reloads role

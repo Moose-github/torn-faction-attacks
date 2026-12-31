@@ -1,19 +1,11 @@
 .admin-verification { grid-column: 1 / -1; min-width: 0; font-size: .86rem; }
-.admin-verification summary, .verify-actions, .verify-picker > button {
+.verify-actions, .verify-picker > button {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
-.admin-verification summary {
-  color: var(--text-heading);
-  font-size: 1rem;
-  font-weight: 800;
-  cursor: pointer;
-  list-style: none;
-}
-.admin-verification summary::-webkit-details-marker { display: none; }
-.admin-verification[open] summary svg, .verify-picker button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.verify-picker button[aria-expanded="true"] svg { transform: rotate(180deg); }
 .admin-verification fieldset {
   display: grid;
   gap: 12px;

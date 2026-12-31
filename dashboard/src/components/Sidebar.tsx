@@ -1,5 +1,5 @@
 import React from "react";
-import { Coins, Ghost, CalendarClock, ChevronDown, ChevronRight, TrendingUp, Swords, Beaker, Award, Users } from "lucide-react";
+import { Coins, Ghost, CalendarClock, ChevronDown, ChevronRight, TrendingUp, Swords, Beaker, Award, Users, MessagesSquare } from "lucide-react";
 import { WarSummary, WarType } from "../api";
 import { useChainWatchLive } from "../hooks/ChainWatchLiveProvider";
 import { EmptyState } from "./Common";
@@ -70,7 +70,7 @@ export function Sidebar({
   const membersActive = view === "members" || view === "lifestyle";
   const recordedWarsActive = view === "war";
   const miscellaneousActive = view === "miscellaneous" || view === "recruitment" || view === "warResearchResults" || (view === "chainWatchSchedule" && chainWatchInMiscellaneous) || view === "tradeScout" || view === "arrestScout" || view === "halloweenProfit" || view === "potReturns" || view === "bookStrategy" || view === "statEnhancerRange" || view === "meritsSimulator" || view === "stockInvestments";
-  const adminActive = view === "warPayouts" || view === "stockMarketStatus" || view === "factionArmory" || view === "admin";
+  const adminActive = view === "warPayouts" || view === "stockMarketStatus" || view === "factionArmory" || view === "discord" || view === "admin";
   const recordedWarsOpen = !(collapsedGroups.recordedWars ?? false);
 
   React.useEffect(() => {
@@ -282,6 +282,12 @@ export function Sidebar({
             icon={<Swords size={18} />}
             label="Faction armory"
             onClick={() => onViewChange("factionArmory")}
+          />
+          <SidebarLink
+            active={view === "discord"}
+            icon={<MessagesSquare size={18} />}
+            label="Discord"
+            onClick={() => onViewChange("discord")}
           />
           <SidebarLink
             active={view === "admin"}

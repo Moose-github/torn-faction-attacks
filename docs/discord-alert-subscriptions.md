@@ -1,6 +1,6 @@
 # Member alert subscriptions
 
-In **Admin controls → Discord**, each alert has an **Allow subscriptions** toggle
+In **Admin → Discord → Discord alerts**, each alert has an **Allow subscriptions** toggle
 and a count of saved subscribers. Hover over the count to see their Torn
 usernames in alphabetical order. If a name is unavailable, the list shows the
 Torn user ID instead. The default fallback route has no toggle.

@@ -33,7 +33,7 @@ or slash-command re-registration is needed for this refactor.
 
 ## Delivery behavior
 
-Every on/off switch in **Admin controls → Discord → Discord alerts** controls
+Every on/off switch in **Admin → Discord → Discord alerts** controls
 Discord message delivery. Muting an alert leaves its underlying feature active.
 Use the feature's own controls to stop tracking or end an event.
 

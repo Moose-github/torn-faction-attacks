@@ -196,7 +196,7 @@ export async function verifyResponse(interaction: DiscordInteraction, env: Env):
 
   try {
     const { settings } = await readVerificationSettings(env);
-    if (!settings || !env.DISCORD_BOT_TOKEN) return reply("An admin needs to set up Verification in Admin Controls → Discord.");
+    if (!settings || !env.DISCORD_BOT_TOKEN) return reply("An admin needs to set up Verification on the dashboard under Admin → Discord.");
     // A single atomic claim covers both self-service and admin requests for this member.
     const deadline = Date.now() + 23_000;
     const claim = await env.DB.prepare(`
