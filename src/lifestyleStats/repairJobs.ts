@@ -397,9 +397,8 @@ export async function processMemberLifestyleRepairJobs(env: Env): Promise<{
   await sendRepairFailureAlertIfNeeded(env, job.id);
 
   if (affectedDates.size > 0) {
-    for (const date of affectedDates) {
-      await refreshMemberAchievementSummaries(env, date);
-    }
+    // Achievements show the latest complete dates, never the repaired ones.
+    await refreshMemberAchievementSummaries(env);
     await bumpMemberLifestyleCacheVersion(env);
   }
 

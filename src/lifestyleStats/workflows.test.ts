@@ -342,7 +342,8 @@ describe("lifestyle stats workflows", () => {
         personalstats_bucket_date: "2026-06-04",
       }),
     );
-    expect(mocks.refreshMemberAchievementSummaries).toHaveBeenCalledTimes(3);
+    // Three dates changed, but achievements refresh once, for the latest dates.
+    expect(mocks.refreshMemberAchievementSummaries).toHaveBeenCalledExactlyOnceWith(env);
     expect(mocks.bumpMemberLifestyleCacheVersion).toHaveBeenCalledTimes(1);
   });
 
