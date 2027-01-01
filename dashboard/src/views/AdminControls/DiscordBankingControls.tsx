@@ -7,13 +7,12 @@ import { AdminLoadError } from "./adminActions";
 import { bankingStatus } from "./bankingStatus";
 import { DiscordAlertMentionEditor, type useDiscordMentionSettings } from "./DiscordAlertMentionEditor";
 import { DiscordAlertRoute } from "./DiscordAlertRoute";
-import { DiscordSubscriptionToggle, type useDiscordSubscriptionSettings } from "./DiscordSubscriptionToggle";
 import "./DiscordBankingControls.css";
 
 const LABEL = "Banking requests";
 
 export function DiscordBankingControls({
-  setting, route, loading, error, onRetry, mentions, subscriptions, isBusy, onSaved, runAdminAction,
+  setting, route, loading, error, onRetry, mentions, isBusy, onSaved, runAdminAction,
 }: {
   setting: DiscordAlertSetting | undefined;
   route: DiscordAlertRouteSummary | null;
@@ -21,7 +20,6 @@ export function DiscordBankingControls({
   error: string | null;
   onRetry: () => void;
   mentions: ReturnType<typeof useDiscordMentionSettings>;
-  subscriptions: ReturnType<typeof useDiscordSubscriptionSettings>;
   isBusy: string | null;
   onSaved: (response: AdminDiscordAlertSettingsResponse) => void;
   runAdminAction: (label: string, action: () => Promise<unknown>) => void;
@@ -72,15 +70,6 @@ export function DiscordBankingControls({
           {mentions.loading ? "Loading roles…" : "Refresh roles"}
         </button>
       </section>
-
-      <section className="admin-banking-card" aria-labelledby="banking-personal-heading">
-        <h3 id="banking-personal-heading">Personal pings</h3>
-        <p>Let members choose to be pinged for every request, in Settings or with <code>/alerts manage</code>. This is open to all members, not only bankers.</p>
-        <DiscordSubscriptionToggle alertKey={DISCORD_ALERT_KEYS.bankRequest} label={LABEL} controls={subscriptions} disabled={isBusy !== null} />
-        {subscriptions.error ? <p role="alert" className="admin-mention-error admin-subscription-load-error">{subscriptions.error}
-          <button type="button" className="admin-alert-route-test" disabled={subscriptions.loading || subscriptions.saving !== null} onClick={() => void subscriptions.load()}>Retry</button>
-        </p> : null}
-      </section>
     </div>
 
     <section className="admin-banking-card" aria-labelledby="banking-steps-heading">
@@ -88,7 +77,7 @@ export function DiscordBankingControls({
       <ol>
         <li>A member enters an amount, with an optional deadline and an optional DM when it is claimed.</li>
         <li>A card with their name, amount and balance appears in the bankers' channel.</li>
-        <li>The first banker to press <strong>Claim</strong> sends the money in Torn. The bot never moves money, and a claim can't be undone.</li>
+        <li>The first banker to press <strong>Claim</strong> sends the money in Torn. A claim can't be undone.</li>
       </ol>
       <p>Each member can have one unclaimed request at a time, and can cancel it until it is claimed.</p>
     </section>

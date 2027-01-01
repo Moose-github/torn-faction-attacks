@@ -209,7 +209,6 @@ export function DiscordAdminControls() {
           error={discordAlertSettingsError}
           onRetry={() => void loadDiscordAlertSettings()}
           mentions={mentionControls}
-          subscriptions={subscriptionControls}
           isBusy={isBusy}
           onSaved={applyDiscordAlertSettingsResponse}
           runAdminAction={runAdminAction}

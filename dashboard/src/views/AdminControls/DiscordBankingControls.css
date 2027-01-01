@@ -31,7 +31,6 @@
 .admin-banking-card ol { display: grid; gap: 6px; padding-left: 20px; }
 /* These controls are table cells on the alerts tab; here the card supplies the spacing. */
 .admin-banking-card > .admin-alert-route-target,
-.admin-banking-card > .admin-alert-mentions,
-.admin-banking-card > .admin-subscription-toggle { width: 100%; padding: 0; border-bottom: 0; }
+.admin-banking-card > .admin-alert-mentions { width: 100%; padding: 0; border-bottom: 0; }
 .admin-banking-card > .admin-mention-error { color: #b42332; }
 :root[data-theme="dark"] .admin-banking-card > .admin-mention-error { color: #fda4af; }
