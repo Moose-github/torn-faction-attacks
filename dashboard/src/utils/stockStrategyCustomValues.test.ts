@@ -261,7 +261,7 @@ describe("strategy purchases using custom benefit values", () => {
       ] },
     }), 2);
     expect(result.timeline[0].step.recommendation.row.stock_id).toBe(1);
-    expect(result.timeline[0].purchase_at).toBeCloseTo(START + 0.7001 * DAY, 5);
+    expect(result.timeline[0].purchase_at).toBeCloseTo(START + 0.8 * DAY, 5);
     expect(result.timeline[0].non_cash_payouts).toMatchObject([{ id: "stock:2", reward_count: 1, amount: 100 }]);
     expect(result.timeline[0].funding?.investment_income).toBe(0);
   });

@@ -115,6 +115,8 @@ export type StockInvestmentRowMetrics = {
 };
 
 export type StockBuyRecommendationInput = {
+  /** Purchases that must not be funded by selling blocks with a better return. */
+  keepBetterBlocksFor?: ReadonlySet<string>;
   rows: StockInvestmentRecommendationRow[];
   ownedSnapshot: OwnedStockSnapshot | null;
   cityBankActive: boolean;
@@ -646,7 +648,7 @@ function nextStrategyStep(
     return null;
   }
 
-  const targetSalePlan = buildStrategySalePlan(input.rows, snapshot, target, currentCash, lockedStockIds(input), hybridHolding);
+  const targetSalePlan = buildStrategySalePlan(input.rows, snapshot, target, currentCash, lockedStockIds(input), hybridHolding, input.keepBetterBlocksFor);
   const targetStep = strategySalePlanIsBeneficial(target, targetSalePlan, input.minimumAnnualGain)
     ? strategyRebalanceStep(target, targetSalePlan, currentCash)
     : strategyEntryStep(target, currentCash);
@@ -684,7 +686,7 @@ function nextStrategyStep(
     return targetStep;
   }
 
-  const steppingStoneSalePlan = buildStrategySalePlan(input.rows, snapshot, steppingStone, currentCash, lockedStockIds(input), hybridHolding);
+  const steppingStoneSalePlan = buildStrategySalePlan(input.rows, snapshot, steppingStone, currentCash, lockedStockIds(input), hybridHolding, input.keepBetterBlocksFor);
   return strategySalePlanIsBeneficial(steppingStone, steppingStoneSalePlan, input.minimumAnnualGain) && steppingStoneSalePlan.current_annual_return <= 0
     ? strategyRebalanceStep(steppingStone, steppingStoneSalePlan, currentCash)
     : strategyEntryStep(steppingStone, currentCash);
@@ -700,22 +702,22 @@ function selectImmediateStrategyStep(
   previousBestRoi: number | null,
   hybridHolding: FhgTciHybridHolding | null,
 ): StockStrategyStep | null {
+  const maximumFunds = currentCash + sellableValue(input.rows, snapshot, lockedStockIds(input), hybridHolding);
   for (const recommendation of recommendations) {
+    // Cheap checks first: a sale plan is costly to build for every option.
+    if (recommendation.estimated_cost > maximumFunds
+      || !strategyTemporaryRecommendationIsWorthHolding(recommendation, target, targetCashRequired, previousBestRoi)) {
+      continue;
+    }
     if (recommendation.estimated_cost <= currentCash) {
-      if (!strategyTemporaryRecommendationIsWorthHolding(recommendation, target, targetCashRequired, previousBestRoi)) {
-        continue;
-      }
       return strategyEntryStep(recommendation, currentCash);
     }
 
-    const salePlan = buildStrategySalePlan(input.rows, snapshot, recommendation, currentCash, lockedStockIds(input), hybridHolding);
+    const salePlan = buildStrategySalePlan(input.rows, snapshot, recommendation, currentCash, lockedStockIds(input), hybridHolding, input.keepBetterBlocksFor);
     const rebalanceStep = strategySalePlanIsBeneficial(recommendation, salePlan, input.minimumAnnualGain) && salePlan.current_annual_return <= 0
       ? strategyRebalanceStep(recommendation, salePlan, currentCash)
       : null;
     if (rebalanceStep && rebalanceStep.extra_cash_needed <= 0) {
-      if (!strategyTemporaryRecommendationIsWorthHolding(recommendation, target, targetCashRequired, previousBestRoi)) {
-        continue;
-      }
       return rebalanceStep;
     }
   }
@@ -876,21 +878,16 @@ function buildStrategyMilestones(recommendations: StockBuyRecommendation[]): Sto
   const candidates = [...recommendations]
     .sort((left, right) => left.estimated_cost - right.estimated_cost || compareStockBuyRecommendations(left, right));
   const milestones: StockCapitalMilestone[] = [];
-  let lastRecommendationRowId: string | null = null;
+  let bestAtCapital: StockBuyRecommendation | null = null;
 
+  // Candidates run from cheapest to dearest, best first at equal cost, so the
+  // best option at each amount of capital is the best one seen so far.
   for (const candidate of candidates) {
-    const bestAtCapital = candidates
-      .filter((recommendation) => recommendation.estimated_cost <= candidate.estimated_cost)
-      .sort(compareStockBuyRecommendations)[0] ?? null;
-    if (!bestAtCapital || bestAtCapital.row.row_id === lastRecommendationRowId) {
+    if (bestAtCapital && compareStockBuyRecommendations(candidate, bestAtCapital) >= 0) {
       continue;
     }
-
-    milestones.push({
-      capital: candidate.estimated_cost,
-      recommendation: bestAtCapital,
-    });
-    lastRecommendationRowId = bestAtCapital.row.row_id;
+    bestAtCapital = candidate;
+    milestones.push({ capital: candidate.estimated_cost, recommendation: candidate });
   }
 
   return milestones;
@@ -1241,6 +1238,54 @@ function hybridTargetReservedShares(
     : new Map<number, number>();
 }
 
+const groupedStockRows = new WeakMap<StockInvestmentRecommendationRow[], ReadonlyMap<number, StockInvestmentStockRow[]>>();
+
+/** Rows by stock. Cached because the forecast plans many sales against the same rows. */
+function groupStockRows(rows: StockInvestmentRecommendationRow[]): ReadonlyMap<number, StockInvestmentStockRow[]> {
+  const cached = groupedStockRows.get(rows);
+  if (cached) return cached;
+  const grouped = new Map<number, StockInvestmentStockRow[]>();
+  for (const row of rows) {
+    if (!isStockInvestmentRow(row)) continue;
+    const stockRows = grouped.get(row.stock_id);
+    if (stockRows) stockRows.push(row);
+    else grouped.set(row.stock_id, [row]);
+  }
+  groupedStockRows.set(rows, grouped);
+  return grouped;
+}
+
+/** The most that selling every unlocked holding could raise. */
+function sellableValue(
+  rows: StockInvestmentRecommendationRow[],
+  snapshot: OwnedStockSnapshot,
+  lockedIds: ReadonlySet<number>,
+  hybridHolding: FhgTciHybridHolding | null,
+): number {
+  const stockRowsById = groupStockRows(rows);
+  return snapshot.stocks.reduce((total, stock) => {
+    const price = lockedIds.has(stock.stock_id) ? 0 : stockRowsById.get(stock.stock_id)?.find((row) => row.latest_price > 0)?.latest_price ?? 0;
+    return total + stock.shares * price;
+  }, hybridHolding?.gross_value ?? 0);
+}
+
+/** Shares needed to keep every held block that returns more than `roi`. */
+function betterBlockShares(ownedRows: StockInvestmentStockRow[], shares: number, roi: number): number {
+  return Math.max(0, ...ownedRows
+    .filter((row) => row.roi_percent > roi && ownsStockIncrement(shares, row.total_shares_required))
+    .map((row) => row.total_shares_required));
+}
+
+/** Whether a step gives up a block that returns more than the one it buys. */
+export function strategyStepSellsBetterBlock(step: StockStrategyStep, rows: StockInvestmentRecommendationRow[]): boolean {
+  const stockRowsById = groupStockRows(rows);
+  return step.sales.some((sale) => {
+    if (sale.stock_id === null) return false;
+    const retained = sale.retained_shares ?? 0;
+    return retained < betterBlockShares(stockRowsById.get(sale.stock_id) ?? [], retained + sale.shares, step.recommendation.ranking_roi_percent);
+  });
+}
+
 function buildStrategySalePlan(
   rows: StockInvestmentRecommendationRow[],
   snapshot: OwnedStockSnapshot,
@@ -1248,18 +1293,14 @@ function buildStrategySalePlan(
   currentCash: number,
   lockedIds: ReadonlySet<number>,
   hybridHolding: FhgTciHybridHolding | null,
+  keepBetterBlocksFor?: ReadonlySet<string>,
 ): StockStrategySalePlan {
   const cashNeeded = Math.max(0, recommendation.estimated_cost - currentCash);
   if (cashNeeded <= 0) {
     return { sales: [], sale_value: 0, sale_fee: 0, current_annual_return: 0 };
   }
 
-  const stockRowsById = rows.filter(isStockInvestmentRow).reduce((map, row) => {
-    const stockRows = map.get(row.stock_id) ?? [];
-    stockRows.push(row);
-    map.set(row.stock_id, stockRows);
-    return map;
-  }, new Map<number, StockInvestmentStockRow[]>());
+  const stockRowsById = groupStockRows(rows);
   const targetReservedShares = hybridTargetReservedShares(recommendation, snapshot);
   const sources: StockStrategySaleSource[] = snapshot.stocks
     .filter((stock) =>
@@ -1274,8 +1315,10 @@ function buildStrategySalePlan(
         return null;
       }
 
-      const reservedShares = (hybridHolding?.actualReservedShares.get(stock.stock_id) ?? 0) +
-        (targetReservedShares.get(stock.stock_id) ?? 0);
+      const betterShares = keepBetterBlocksFor?.has(recommendation.row.row_id)
+        ? betterBlockShares(ownedRows, stock.shares, recommendation.ranking_roi_percent) : 0;
+      const reservedShares = Math.max(betterShares, (hybridHolding?.actualReservedShares.get(stock.stock_id) ?? 0) +
+        (targetReservedShares.get(stock.stock_id) ?? 0));
       const remainingShares = Math.max(0, stock.shares - reservedShares);
       if (remainingShares <= 0) {
         return null;

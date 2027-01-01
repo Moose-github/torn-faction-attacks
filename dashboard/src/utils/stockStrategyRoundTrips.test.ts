@@ -72,9 +72,10 @@ describe("stock strategy round trips", () => {
       ] },
     }), 2);
     expect(result.timeline[0].step.recommendation.row.stock_id).toBe(1);
-    expect(result.timeline[0].purchase_at).toBeCloseTo(START + 0.6001 * DAY, 5);
+    expect(result.timeline[0].purchase_at).toBeCloseTo(START + 0.7 * DAY, 5);
     expect(result.timeline[0].funding?.payouts).toMatchObject([{ id: "stock:2", reward_count: 1, amount: 100 }]);
-    expect(result.timeline[0].step.sales).toMatchObject([{ stock_id: 2, shares: 100, sale_fee: 0.1 }]);
+    // Selling the block for 0.1 days' head start would only mean buying it back.
+    expect(result.timeline[0].step.sales).toEqual([]);
   });
 
   it("retains a mid-cycle upgrade once its additional rewards earn cash toward the target", () => {
@@ -92,8 +93,11 @@ describe("stock strategy round trips", () => {
       { id: "stock:2", reward_count: 1, amount: 100 },
       { id: "stock:2", reward_count: 2, amount: 200 },
       { id: "stock:2", reward_count: 2, amount: 200 },
+      { id: "stock:2", reward_count: 2, amount: 200 },
     ]);
-    expect(result.timeline[1].purchase_at).toBeCloseTo(START + 20.03 * DAY, 5);
+    // Waiting for the next payout keeps block 1, which returns more than the target.
+    expect(result.timeline[1].purchase_at).toBeCloseTo(START + 21.5 * DAY, 5);
+    expect(result.timeline[1].step.sales).toMatchObject([{ stock_id: 2, retained_shares: 214 }]);
   });
 
   it("keeps separate purchases at the same timestamp when both holdings are retained", () => {
@@ -148,6 +152,32 @@ describe("stock strategy round trips", () => {
       const rewards = later.slice(0, sale + 1).flatMap(({ funding }) => funding!.payouts).filter(payout => payout.id === `stock:${stock_id}`);
       expect(rewards, `${entry.step.recommendation.row.row_id} sold unpaid`).not.toEqual([]);
     });
+  });
+});
+
+describe("selling and buying back the same blocks", () => {
+  it("skips blocks sold before their first reward and keeps every other purchase on time", () => {
+    // [acronym, block cost, reward, cycle in days]
+    const stocks: [string, number, number, number][] = [
+      ["TCT", 33_000_000, 1_000_000, 31], ["THS", 58_000_000, 283_000, 7], ["PRN", 643_000_000, 4_400_000, 7],
+      ["GRN", 168_000_000, 4_000_000, 31], ["IOU", 526_000_000, 12_000_000, 31],
+    ];
+    const rows = stocks.map(([acronym, cost, payout, days], index) => {
+      const annual = payout * 365 / days;
+      return { ...row(index + 1, cost, payout), acronym, frequency_days: days, annual_return: annual,
+        days_to_break_even: cost * 365 / annual, roi_percent: annual / cost * 100 };
+    });
+    // Previously: PRN, TCT, GRN, THS, IOU (selling THS and GRN), THS, GRN (selling TCT).
+    const { timeline, issues } = buildStockStrategyTimeline(input(rows, {
+      budget: 300_000_000, additionalIncomePerWeek: 150_000_000, negligibleGain: undefined, cityBankActive: true, savingsTargetLimit: 5,
+      ownedSnapshot: { refreshed_at: START, stocks: [], city_bank: {
+        amount: 2_350_000_000, profit: 350_000_000, duration: 90, interest_rate: 48, until: START + 20 * DAY, invested_at: START - 70 * DAY,
+      } },
+    }));
+    expect(issues).toEqual([]);
+    expect(timeline.map(({ step }) => step.recommendation.row.acronym)).toEqual(["PRN", "IOU", "THS", "GRN", "TCT"]);
+    expect(timeline.flatMap(({ step }) => step.sales)).toEqual([]);
+    [16, 26.5, 29.2, 35.5].forEach((days, index) => expect((timeline[index].purchase_at! - START) / DAY).toBeCloseTo(days, 0));
   });
 });
 

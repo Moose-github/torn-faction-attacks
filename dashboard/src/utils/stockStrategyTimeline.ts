@@ -2,7 +2,7 @@ import { cityBankPrincipal, type OwnedStockSnapshot } from "./ownedStocks";
 import { applyImportedCityBankReturn, bankReturnProtectedStockIds } from "./cityBankValuation";
 import { isNonCashStockBenefit } from "./stockBenefitCash";
 import {
-  DEFAULT_STOCK_STRATEGY_STEP_LIMIT, STOCK_SELL_FEE_RATE, isFhgTciHybridRow, nextScheduledStockStrategyStep, recommendStockBuys,
+  DEFAULT_STOCK_STRATEGY_STEP_LIMIT, STOCK_SELL_FEE_RATE, isFhgTciHybridRow, nextScheduledStockStrategyStep, recommendStockBuys, strategyStepSellsBetterBlock,
   type StockBuyRecommendation, type StockBuyRecommendationInput, type StockInvestmentRecommendationRow, type StockStrategySale, type StockStrategyStep,
 } from "./stockRecommendations";
 
@@ -13,6 +13,12 @@ const FORECAST_HORIZON = 5 * YEAR;
 const TCI = "city_bank:tci_bonus";
 const EPSILON = 0.00001;
 const MAX_RECOMMENDATIONS = 9;
+/** Extra purchases simulated so that plans of different lengths can be valued on the same date. */
+const COMPARISON_EXTRA_STEPS = 10;
+/** A simpler plan must also hold up this long after the displayed path ends, without further trades. */
+const COMPARISON_FOLLOW_UP = 90 * DAY;
+/** How long a purchase may be put off to keep better blocks before the plans are compared anyway. */
+const MAX_SWAP_DELAY = 180 * DAY;
 /** Gains and losses below this are not worth the user's time to act on. */
 export const NEGLIGIBLE_STOCK_STRATEGY_GAIN = 1_000_000;
 export const DEFAULT_STOCK_STRATEGY_SAVINGS_TARGETS = 2;
@@ -91,7 +97,14 @@ type StrategyReplan = {
   exclusions: ReadonlyMap<string, ReadonlySet<string>>;
   /** Opening purchases to repeat, no earlier than their dates, before planning freely. */
   fixed: readonly { rowId: string; notBefore: number }[];
+  /** Stocks not to sell before the given date. */
+  kept?: { stockIds: ReadonlySet<number>; until: number };
+  /** Rows to buy without selling any block that returns more. */
+  keepBetterFor?: ReadonlySet<string>;
 };
+type PlannedStrategy = { replan: StrategyReplan; result: StockStrategyForecast };
+/** A forecast with the plan's total worth on the requested date, and after holding everything for the follow-up period. */
+type ValuedForecast = StockStrategyForecast & { wealth: number[]; idle_cash: number };
 type BankSchedule = { principal: number; duration: number; next: number; profit: number; estimated: boolean };
 
 export function annualIncomeToWeekly(annualIncome: number): number { return annualIncome * 7 / 365; }
@@ -100,7 +113,7 @@ export function annualIncomeToWeekly(annualIncome: number): number { return annu
 export function buildStockStrategyTimeline(input: StockStrategyTimelineInput, limit = DEFAULT_STOCK_STRATEGY_STEP_LIMIT): StockStrategyForecast {
   const negligible = negligibleGain(input);
   let replan: StrategyReplan = { exclusions: new Map(), fixed: [] };
-  let result = simulateStockStrategyTimeline(input, limit, replan);
+  let result: StockStrategyForecast = simulateStockStrategyTimeline(input, limit, replan);
   // Re-plan from the original holdings, so skipping a round trip also restores
   // its fees, payout progress and the correct cost of completing later blocks.
   for (let pass = 0; pass < limit; pass++) {
@@ -166,17 +179,143 @@ export function buildStockStrategyTimeline(input: StockStrategyTimelineInput, li
     }
     if (!improved) break;
   }
-  return finishStockStrategyForecast(result, input.savingsTargetLimit);
+  let plan: PlannedStrategy = { replan, result };
+  const testedSwaps = new Set<string>();
+  // Remove repeated trades first, so that blocks the plan never needed are not
+  // protected. Keeping a block can leave another repeated trade behind, and
+  // removing that can bring a new swap into view. Each swap is tested once.
+  for (;;) {
+    plan = withFewerReversals(input, limit, plan);
+    const withoutReversals = plan;
+    plan = withWorthwhileSwaps(input, limit, plan, testedSwaps);
+    if (plan === withoutReversals) break;
+  }
+  return finishStockStrategyForecast(plan.result, input.savingsTargetLimit);
+}
+
+/**
+ * Selling a block to buy one that returns less only makes sense when the new
+ * block is worth having sooner. Compare each such swap with keeping the better
+ * blocks, which means waiting for more cash or buying something else first, and
+ * keep them unless the swap comes out clearly ahead.
+ */
+function withWorthwhileSwaps(input: StockStrategyTimelineInput, limit: number, plan: PlannedStrategy, tested: Set<string>): PlannedStrategy {
+  const negligible = negligibleGain(input);
+  const steps = limit + COMPARISON_EXTRA_STEPS;
+  for (let index = 0; index < Math.min(plan.result.timeline.length, MAX_RECOMMENDATIONS); index++) {
+    const entry = plan.result.timeline[index];
+    const { recommendation } = entry.step;
+    const rowId = recommendation.row.row_id;
+    if (entry.status !== "scheduled" || tested.has(rowId) || !strategyStepSellsBetterBlock(entry.step, input.rows)) continue;
+    tested.add(rowId);
+    // Both plans repeat the purchases up to this point, then plan freely.
+    const swap: StrategyReplan = { ...plan.replan, fixed: fixedPurchases(plan.result.timeline.slice(0, index + 1)) };
+    const keep: StrategyReplan = { ...plan.replan, fixed: fixedPurchases(plan.result.timeline.slice(0, index)),
+      keepBetterFor: new Set([...(plan.replan.keepBetterFor ?? []), rowId]) };
+    const keptResult = simulateStockStrategyTimeline(input, steps, keep);
+    const delayed = keptResult.timeline
+      .find((later, position) => position >= index && reachesSavingsTarget(later, recommendation));
+    // Compare once both plans own the block, or after a long enough wait.
+    const until = Math.min(delayed?.purchase_at ?? Infinity, entry.purchase_at! + MAX_SWAP_DELAY);
+    const value = (trial: StrategyReplan) => {
+      const { wealth, idle_cash } = simulateStockStrategyTimeline(input, steps, trial, until);
+      // Cash left over at that point can still earn about what this block does.
+      return wealth[1] + idle_cash * recommendation.ranking_roi_percent / 100 * COMPARISON_FOLLOW_UP / YEAR;
+    };
+    if (value(swap) > value(keep) + negligible) continue;
+    plan = { replan: keep, result: withinLimit(keptResult, limit) };
+    index--; // A different purchase may now come first.
+  }
+  return plan;
+}
+
+/** Drop the extra purchases that were only simulated to compare plans. */
+function withinLimit({ wealth: _wealth, idle_cash: _idleCash, ...result }: ValuedForecast, limit: number): StockStrategyForecast {
+  return result.timeline.length > limit ? { ...result, timeline: result.timeline.slice(0, limit), end_reason: "step_limit" } : result;
+}
+
+/**
+ * Selling a block and buying it back restarts its reward cycle for little or no
+ * gain. Remove such trades when the plan ends up worth the same without them,
+ * counting only rewards received and progress in cycles still running.
+ */
+function withFewerReversals(input: StockStrategyTimelineInput, limit: number, plan: PlannedStrategy): PlannedStrategy {
+  const { replan, result: original } = plan;
+  const last = original.timeline.slice(0, MAX_RECOMMENDATIONS).filter(entry => entry.status === "scheduled").pop();
+  if (!last) return plan;
+  const negligible = negligibleGain(input);
+  // Compare plans over the same dates: a shorter plan shows later purchases too,
+  // and their trades must not count against it.
+  const until = last.purchase_at!;
+  const within = (entry: StockStrategyTiming) => entry.status === "scheduled" && entry.purchase_at! <= until;
+  if (reversedStocks(original.timeline.filter(within)).length === 0) return plan;
+  const run = (trial: StrategyReplan) => {
+    const result = simulateStockStrategyTimeline(input, limit + COMPARISON_EXTRA_STEPS, trial, until);
+    return { replan: trial, result, reversed: reversedStocks(result.timeline.filter(within)) };
+  };
+  const start = run(replan);
+  let best = start;
+  // Each accepted plan has fewer reversals than the last, so this always ends.
+  for (;;) {
+    const { timeline } = best.result;
+    const soldLater = (entry: StockStrategyTiming, index: number) => timeline.slice(index + 1)
+      .some(later => within(later) && later.step.sales.some(sale => sale.stock_id === entry.step.recommendation.row.stock_id));
+    // Later purchases are planned afresh once the compared ones are settled.
+    const without = (drop: (entry: StockStrategyTiming, index: number) => boolean): StrategyReplan =>
+      ({ ...best.replan, fixed: fixedPurchases(timeline.filter((entry, index) => within(entry) && !drop(entry, index))) });
+    const trials: StrategyReplan[] = [without(soldLater)];
+    for (const id of new Set(best.reversed)) {
+      const stockIds = new Set([...(best.replan.kept?.stockIds ?? []), id]);
+      trials.push(
+        without((entry, index) => entry.step.recommendation.row.stock_id === id && soldLater(entry, index)),
+        { ...best.replan, fixed: [], kept: { stockIds, until } },
+      );
+    }
+    timeline.forEach((entry, index) => {
+      if (within(entry) && best.reversed.includes(entry.step.recommendation.row.stock_id ?? -1)) {
+        trials.push(withoutPurchase(best.replan, timeline, index), without((_, other) => other === index));
+      }
+    });
+    let next: typeof best | null = null;
+    for (const trial of trials) {
+      const candidate = run(trial);
+      if (candidate.reversed.length >= best.reversed.length
+        || candidate.result.wealth.some((value, index) => value + negligible < start.result.wealth[index])) continue;
+      if (!next || candidate.reversed.length < next.reversed.length
+        || (candidate.reversed.length === next.reversed.length && candidate.result.wealth[1] > next.result.wealth[1])) next = candidate;
+    }
+    if (!next) break;
+    best = next;
+  }
+  return best === start ? plan : { replan: best.replan, result: simulateStockStrategyTimeline(input, limit, best.replan) };
+}
+
+/** One entry for each time a plan sells a stock it bought, or buys back a stock it sold. */
+function reversedStocks(timeline: StockStrategyTiming[]): number[] {
+  const lastTrade = new Map<number, "buy" | "sell">();
+  const reversed: number[] = [];
+  const trade = (id: number | null, kind: "buy" | "sell") => {
+    if (id === null) return;
+    if (lastTrade.has(id) && lastTrade.get(id) !== kind) reversed.push(id);
+    lastTrade.set(id, kind);
+  };
+  for (const { step } of timeline) {
+    for (const sale of step.sales) trade(sale.stock_id, "sell");
+    trade(step.recommendation.row.stock_id, "buy");
+  }
+  return reversed;
 }
 
 function simulateStockStrategyTimeline(
   input: StockStrategyTimelineInput,
   limit: number,
   replan: StrategyReplan,
-): StockStrategyForecast {
+  /** Value the plan on this date and plan no further. */
+  valueAt: number | null = null,
+): ValuedForecast {
   const negligible = negligibleGain(input);
   const snapshot = input.ownedSnapshot;
-  const result: StockStrategyForecast = { as_of: snapshot?.refreshed_at || null, issues: [], warnings: [], weekly_investment_income: null, timeline: [], savings_target: null, end_reason: null };
+  const result: ValuedForecast = { wealth: [], idle_cash: 0, as_of: snapshot?.refreshed_at || null, issues: [], warnings: [], weekly_investment_income: null, timeline: [], savings_target: null, end_reason: null };
   if (!snapshot || snapshot.refreshed_at <= 0 || utcDay(snapshot.refreshed_at) !== utcDay(input.asOf) || snapshot.refreshed_at > input.asOf) {
     result.issues.push("Refresh owned stocks today (UTC) to calculate payout dates. Historical collections are not assumed.");
     return result;
@@ -313,8 +452,10 @@ function simulateStockStrategyTimeline(
       while (schedule.next <= now) {
         const payout = { id: `stock:${id}`, label: `${row.acronym ?? row.name}: ${row.benefit_description.replace(/^1x\s+/i, "")}`,
           at: schedule.next, amount: payoutValue(schedule), reward_count: schedule.increment, estimated: true };
-        if (schedule.nonCash) nonCashPayouts.push(payout);
-        else credit(payout);
+        if (schedule.nonCash) {
+          nonCashPayouts.push(payout);
+          personalBenefits += payout.amount;
+        } else credit(payout);
         schedule.increment = coveredIncrement(id);
         schedule.cycleStart = utcDay(schedule.next);
         // Validated whole-day cycles advance on UTC boundaries and use the same
@@ -348,6 +489,28 @@ function simulateStockStrategyTimeline(
     }
   }
   result.weekly_investment_income = weeklyIncome();
+  let purchasedAssets = 0;
+  let personalBenefits = 0;
+  /** Everything owned at `at`, assuming no trades since `now`; a cycle in progress counts in proportion. */
+  function wealthAt(at: number): number {
+    let wealth = cash + (weeklyAdditional / WEEK + rentalAnnual / YEAR) * (at - now) + purchasedAssets + personalBenefits;
+    for (const [id, shares] of holdings) wealth += shares * (stockRows.get(id)?.[0].latest_price ?? 0);
+    for (const schedule of schedules.values()) {
+      if (!schedule.passive) wealth += payoutValue(schedule) * Math.max(0, at - schedule.cycleStart) / (schedule.frequency * DAY);
+    }
+    if (bank) wealth += bank.profit * Math.max(0, 1 - (bank.next - at) / (bank.duration * DAY));
+    return wealth;
+  }
+  function recordWealthBefore(next: number): void {
+    if (valueAt === null || result.wealth.length > 0 || valueAt >= next) return;
+    let annualIncome = weeklyIncome() * 365 / 7;
+    for (const schedule of schedules.values()) if (schedule.nonCash) annualIncome += payoutValue(schedule) * 365 / schedule.frequency;
+    const wealth = wealthAt(valueAt);
+    result.idle_cash = cash + (weeklyAdditional / WEEK + rentalAnnual / YEAR) * (valueAt - now);
+    result.wealth = [wealth, wealth + annualIncome * COMPARISON_FOLLOW_UP / YEAR];
+  }
+  const nextCashPayout = () => Math.min(bank?.next ?? Infinity,
+    ...[...schedules.values()].filter(schedule => !schedule.nonCash).map(schedule => schedule.next));
   const completed: StockStrategyStep[] = [];
   const fixed = [...replan.fixed];
   while (result.timeline.length < limit) {
@@ -363,7 +526,8 @@ function simulateStockStrategyTimeline(
     // TCI earns no return without a deposit, but unlocked shares remain saleable.
     const saleRows = bank ? rows : rows.map((row) => row.benefit_key === TCI
       ? { ...row, benefit_value: 0, annual_return: 0, roi_percent: 0, days_to_break_even: Infinity } : row);
-    let stepInput = { ...input, rows: saleRows, lockedStockIds, excludedPurchaseRowIds, minimumAnnualGain: negligible,
+    const keptStockIds = replan.kept && now <= replan.kept.until ? new Set([...lockedStockIds, ...replan.kept.stockIds]) : lockedStockIds;
+    let stepInput = { ...input, rows: saleRows, lockedStockIds: keptStockIds, keepBetterBlocksFor: replan.keepBetterFor, excludedPurchaseRowIds, minimumAnnualGain: negligible,
       ownedSnapshot: currentSnapshot, cityBankActive: bank !== null, budget: cash, fhgTciHybridActive: false,
       fhgTciHybridBaselineShares: undefined, fhgTciHybridReservedShares: undefined };
     let proposed: ReturnType<typeof nextScheduledStockStrategyStep> = null;
@@ -400,8 +564,7 @@ function simulateStockStrategyTimeline(
       }
       // Unix-second doubles can round a tiny wait back to `now`; always advance the clock.
       const nextCash = !needsCash ? notBefore : continuousPerSecond > 0 ? Math.max(now + 0.000001, now + (cashTarget - cash) / continuousPerSecond) : Infinity;
-      const nextPayout = Math.min(bank?.next ?? Infinity, ...[...schedules.values()].filter(schedule => !schedule.nonCash).map(schedule => schedule.next));
-      const next = Math.min(nextCash, nextPayout);
+      const next = Math.min(nextCash, nextCashPayout());
       const futureStockIncome = [...schedules.values()].some((schedule) => !schedule.passive && !schedule.nonCash && schedule.rows.some((row) => row.benefit_value > 0));
       const futureBankIncome = bank && (bank.profit > 0 || (!importedBank && (bankRow?.annual_return ?? 0) > 0));
       if ((needsCash && !futureStockIncome && !futureBankIncome && continuousPerSecond <= 0) || next > end || !Number.isFinite(next)) {
@@ -411,6 +574,8 @@ function simulateStockStrategyTimeline(
         result.end_reason = status;
         break;
       }
+      recordWealthBefore(next);
+      if (result.wealth.length > 0) break;
       const elapsed = next - now;
       const earned = weeklyAdditional * elapsed / WEEK;
       additional += earned;
@@ -432,9 +597,13 @@ function simulateStockStrategyTimeline(
       holdings.set(row.stock_id, step.recommendation.target_shares);
       refreshSchedule(row.stock_id, true);
     } else if (row.investment_type === "city_bank") {
+      purchasedAssets += row.increment_cost;
       bank = { principal: row.increment_cost, duration: row.frequency_days, next: now + row.frequency_days * DAY,
         profit: estimatedBankProfit(row.increment_cost, row.frequency_days), estimated: true };
-    } else if (row.investment_type === "private_island") rentalAnnual += row.annual_return;
+    } else if (row.investment_type === "private_island") {
+      purchasedAssets += step.recommendation.estimated_cost;
+      rentalAnnual += row.annual_return;
+    }
     const investmentSources = [...sources.values()];
     result.timeline.push({ step, savings_target: proposed.savings_target, purchase_at: now, status: "scheduled", wait_weeks: (now - previousPurchase) / WEEK,
       elapsed_weeks: (now - start) / WEEK, weekly_investment_income_after: weeklyIncome(),
@@ -454,6 +623,15 @@ function simulateStockStrategyTimeline(
     sources = new Map();
   }
   result.end_reason ??= "step_limit";
+  // After the final purchase only income arrives.
+  while (valueAt !== null) {
+    const next = nextCashPayout();
+    recordWealthBefore(next);
+    if (result.wealth.length > 0) break;
+    cash += (weeklyAdditional / WEEK + rentalAnnual / YEAR) * (next - now);
+    now = next;
+    processPayouts();
+  }
   return result;
 }
 
@@ -466,12 +644,12 @@ function withoutPurchase(replan: StrategyReplan, timeline: StockStrategyTiming[]
   const prefix = strategyPurchasePrefix(timeline.slice(0, purchaseIndex).map(entry => entry.step));
   const exclusions = new Map(replan.exclusions);
   exclusions.set(prefix, new Set([...(exclusions.get(prefix) ?? []), timeline[purchaseIndex].step.recommendation.row.row_id]));
-  return { exclusions, fixed: replan.fixed.length > 0 ? fixedPurchases(timeline.slice(0, purchaseIndex)) : [] };
+  return { ...replan, exclusions, fixed: replan.fixed.length > 0 ? fixedPurchases(timeline.slice(0, purchaseIndex)) : [] };
 }
 
 /** Drop one purchase and make every other scheduled purchase on its existing date. */
 function keepingLaterPurchases(replan: StrategyReplan, timeline: StockStrategyTiming[], purchaseIndex: number): StrategyReplan {
-  return { exclusions: replan.exclusions, fixed: fixedPurchases(timeline.filter((_, index) => index !== purchaseIndex)) };
+  return { ...replan, fixed: fixedPurchases(timeline.filter((_, index) => index !== purchaseIndex)) };
 }
 
 function fixedPurchases(timeline: StockStrategyTiming[]): StrategyReplan["fixed"] {
