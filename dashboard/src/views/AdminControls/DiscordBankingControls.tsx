@@ -33,27 +33,30 @@ export function DiscordBankingControls({
 
     {error ? <AdminLoadError message={`Could not load the banking settings. ${error}`} busy={loading} onRetry={onRetry} /> : null}
 
-    {setting ? <div className={`admin-banking-status is-${status.state}`}>
-      <p role="status"><strong>{status.label}</strong><span>{status.message}</span></p>
-      <label className="checkbox-row">
-        <input
-          type="checkbox"
-          checked={setting.enabled}
-          disabled={!setting.configurable || isBusy !== null || loading}
-          onChange={event => {
-            const enabled = event.target.checked;
-            runAdminAction(enabled ? "Turn on withdrawal requests" : "Turn off withdrawal requests", () =>
-              updateAdminDiscordAlert(DISCORD_ALERT_KEYS.bankRequest, enabled).then(response => {
-                onSaved(response);
-                return response;
-              }));
-          }}
-        />
-        <span>Accept withdrawal requests</span>
-      </label>
-    </div> : error ? null : <p>{status.message}</p>}
+    {!setting && !error ? <p>{status.message}</p> : null}
 
     <div className="admin-banking-cards">
+      {setting ? <section className={`admin-banking-card admin-banking-status is-${status.state}`} aria-labelledby="banking-status-heading">
+        <h3 id="banking-status-heading">{status.label}</h3>
+        <p role="status">{status.message}</p>
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={setting.enabled}
+            disabled={!setting.configurable || isBusy !== null || loading}
+            onChange={event => {
+              const enabled = event.target.checked;
+              runAdminAction(enabled ? "Turn on withdrawal requests" : "Turn off withdrawal requests", () =>
+                updateAdminDiscordAlert(DISCORD_ALERT_KEYS.bankRequest, enabled).then(response => {
+                  onSaved(response);
+                  return response;
+                }));
+            }}
+          />
+          <span>Accept withdrawal requests</span>
+        </label>
+      </section> : null}
+
       {setting ? <section className="admin-banking-card" aria-labelledby="banking-channel-heading">
         <h3 id="banking-channel-heading">Bankers' channel</h3>
         <p>Anyone who can see this channel can claim requests, so limit its access to bankers.</p>
