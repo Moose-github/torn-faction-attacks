@@ -1,0 +1,37 @@
+.admin-banking { display: grid; gap: 14px; }
+.admin-banking p, .admin-banking ol { margin: 0; }
+.admin-banking-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-solid);
+  border-left: 4px solid #94a3b8;
+  border-radius: 8px;
+}
+.admin-banking-status.is-ready { border-left-color: #16a34a; }
+.admin-banking-status.is-attention { border-left-color: #d97706; }
+.admin-banking-status > p { display: grid; flex: 1 1 260px; gap: 3px; min-width: 0; }
+.admin-banking-status strong { color: var(--text-strong); }
+.admin-banking-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 14px; }
+.admin-banking-card {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border-solid);
+  border-radius: 8px;
+}
+.admin-banking-card h3 { margin: 0; color: var(--text-strong); font-size: .95rem; }
+.admin-banking-card > p, .admin-banking-card li { color: var(--text-muted); font-size: .82rem; line-height: 1.5; }
+.admin-banking-card ol { display: grid; gap: 6px; padding-left: 20px; }
+/* These controls are table cells on the alerts tab; here the card supplies the spacing. */
+.admin-banking-card > .admin-alert-route-target,
+.admin-banking-card > .admin-alert-mentions,
+.admin-banking-card > .admin-subscription-toggle { width: 100%; padding: 0; border-bottom: 0; }
+.admin-banking-card > .admin-mention-error { color: #b42332; }
+:root[data-theme="dark"] .admin-banking-card > .admin-mention-error { color: #fda4af; }

@@ -8,13 +8,12 @@ import {
   getDiscordTravelTrackerTarget,
   setDiscordTravelTrackerTarget,
   syncDiscordTravelTracker,
-  testAdminDiscordAlertRoute,
   updateAdminDiscordAlert,
   updateDiscordTravelTrackerSettings,
 } from "../../api";
 import { PanelHeader } from "../../components/Common";
 import { formatLongDateTime } from "../../utils/format";
-import { discordAlertByKey, discordAlertUsesDefaultRoute, DISCORD_DEFAULT_ALERT_ROUTE_KEY as DEFAULT_DISCORD_ALERT_ROUTE_KEY } from "../../../../shared/discordAlertCatalog";
+import { discordAlertByKey, DISCORD_ALERT_KEYS, DISCORD_DEFAULT_ALERT_ROUTE_KEY as DEFAULT_DISCORD_ALERT_ROUTE_KEY } from "../../../../shared/discordAlertCatalog";
 import type { DiscordAlertSettingsMap } from "../../../../shared/discordAlertSettings";
 import { discordAlertSettingsFromResponse } from "../../../../shared/discordAlertSettingsCompatibility";
 import { AdminActionResult, AdminLoadError, useAdminAction } from "./adminActions";
@@ -25,14 +24,16 @@ import { ChainProtectionControl } from "./ChainProtectionControl";
 import { DiscordMessageCompose } from "./DiscordMessageCompose";
 import { DiscordAlertMentionEditor, useDiscordMentionSettings } from "./DiscordAlertMentionEditor";
 import { DiscordVerification } from "./DiscordVerification";
-import { DiscordRouteActions } from "./DiscordRouteActions";
+import { DiscordAlertRoute } from "./DiscordAlertRoute";
+import { DiscordBankingControls } from "./DiscordBankingControls";
 import { DiscordSubscriptionToggle, useDiscordSubscriptionSettings } from "./DiscordSubscriptionToggle";
 
-type DiscordTabKey = "verification" | "alerts" | "other";
+type DiscordTabKey = "verification" | "alerts" | "banking" | "other";
 
 const DISCORD_TABS: Array<{ key: DiscordTabKey; label: string }> = [
   { key: "verification", label: "Verification" },
   { key: "alerts", label: "Discord alerts" },
+  { key: "banking", label: "Banking" },
   { key: "other", label: "Other" },
 ];
 
@@ -47,11 +48,13 @@ export function DiscordAdminControls() {
   const [discordAlertSettings, setDiscordAlertSettings] = React.useState<DiscordAlertSettingsMap>({});
   const [discordAlertRoutes, setDiscordAlertRoutes] =
     React.useState<Record<string, DiscordAlertRouteSummary | null>>({});
+  const [discordAlertSettingsError, setDiscordAlertSettingsError] = React.useState<string | null>(null);
   const [isLoadingDiscordAlertSettings, setIsLoadingDiscordAlertSettings] = React.useState(false);
 
   function applyDiscordAlertSettingsResponse(response: AdminDiscordAlertSettingsResponse) {
     setDiscordAlertSettings(discordAlertSettingsFromResponse(response));
     setDiscordAlertRoutes(response.routes ?? {});
+    setDiscordAlertSettingsError(null);
   }
 
   async function loadDiscordAlertSettings() {
@@ -59,9 +62,10 @@ export function DiscordAdminControls() {
     try {
       const response = await getAdminDiscordAlertSettings();
       applyDiscordAlertSettingsResponse(response);
-    } catch {
+    } catch (err) {
       setDiscordAlertSettings({});
       setDiscordAlertRoutes({});
+      setDiscordAlertSettingsError(err instanceof Error ? err.message : String(err));
     } finally {
       setIsLoadingDiscordAlertSettings(false);
     }
@@ -175,20 +179,17 @@ export function DiscordAdminControls() {
                     onChange={alert.onChange}
                   />
                 )}
-                <AlertRoute
+                <DiscordAlertRoute
                   alertKey={alert.key}
                   label={alert.label}
                   route={discordAlertRoutes[alert.key] ?? null}
-                  fallbackRoute={alert.key === DEFAULT_DISCORD_ALERT_ROUTE_KEY || !discordAlertUsesDefaultRoute(alert.key)
+                  fallbackRoute={alert.key === DEFAULT_DISCORD_ALERT_ROUTE_KEY
                     ? null
                     : discordAlertRoutes[DEFAULT_DISCORD_ALERT_ROUTE_KEY] ?? null}
-                  testBusy={isBusy === `Test ${alert.label}`}
-                  testDisabled={isBusy !== null || isLoadingDiscordAlertSettings}
+                  disabled={isBusy !== null || isLoadingDiscordAlertSettings}
+                  isBusy={isBusy}
                   onSaved={applyDiscordAlertSettingsResponse}
                   runAdminAction={runAdminAction}
-                  onTest={() =>
-                    runAdminAction(`Test ${alert.label}`, () => testAdminDiscordAlertRoute(alert.key))
-                  }
                 />
                 {alert.key === DEFAULT_DISCORD_ALERT_ROUTE_KEY ? <div className="admin-alert-mentions"><span className="admin-mention-summary">Set mentions per alert below.</span></div> :
                   <DiscordAlertMentionEditor alertKey={alert.key} label={alert.label} controls={mentionControls} />}
@@ -198,6 +199,21 @@ export function DiscordAdminControls() {
             ))}
           </div>
         </section>
+      </DiscordTabPanel>
+
+      <DiscordTabPanel tab="banking" activeTab={activeTab}>
+        <DiscordBankingControls
+          setting={discordAlertSettings[DISCORD_ALERT_KEYS.bankRequest]}
+          route={discordAlertRoutes[DISCORD_ALERT_KEYS.bankRequest] ?? null}
+          loading={isLoadingDiscordAlertSettings}
+          error={discordAlertSettingsError}
+          onRetry={() => void loadDiscordAlertSettings()}
+          mentions={mentionControls}
+          subscriptions={subscriptionControls}
+          isBusy={isBusy}
+          onSaved={applyDiscordAlertSettingsResponse}
+          runAdminAction={runAdminAction}
+        />
       </DiscordTabPanel>
 
       <DiscordTabPanel tab="other" activeTab={activeTab}>
@@ -402,62 +418,6 @@ function AlertRouteStatus({ label }: { label: string }) {
   return (
     <div className="admin-alert-route-status">
       <span>{label}</span>
-    </div>
-  );
-}
-
-function AlertRoute({
-  alertKey,
-  label,
-  route,
-  fallbackRoute,
-  testBusy,
-  testDisabled,
-  onSaved,
-  runAdminAction,
-  onTest,
-}: {
-  alertKey: string;
-  label: string;
-  route: DiscordAlertRouteSummary | null;
-  fallbackRoute: DiscordAlertRouteSummary | null;
-  testBusy: boolean;
-  testDisabled: boolean;
-  onSaved: (response: AdminDiscordAlertSettingsResponse) => void;
-  runAdminAction: (label: string, action: () => Promise<unknown>) => void;
-  onTest: () => void;
-}) {
-  const effectiveRoute = route ?? fallbackRoute;
-  const actions = <DiscordRouteActions alertKey={alertKey} label={label} route={route}
-    disabled={testDisabled} testBusy={testBusy} onTest={onTest} onSaved={onSaved} runAdminAction={runAdminAction} />;
-  if (!effectiveRoute) {
-    return (
-      <div className="admin-alert-route-target is-unset">
-        <strong>Unset</strong>
-        <small>No bot channel route</small>
-        {actions}
-      </div>
-    );
-  }
-
-  return (
-    <div className="admin-alert-route-target">
-      <strong title={effectiveRoute.thread_id
-        ? `Thread ID: ${effectiveRoute.thread_id}; Channel ID: ${effectiveRoute.channel_id}`
-        : `Channel ID: ${effectiveRoute.channel_id}`}>
-        {!route
-          ? "Using default fallback"
-          : effectiveRoute.thread_id
-            ? effectiveRoute.thread_name ?? `Thread ${effectiveRoute.thread_id}`
-            : effectiveRoute.channel_name ? `#${effectiveRoute.channel_name}` : `Channel ${effectiveRoute.channel_id}`}
-      </strong>
-      <small>
-        {effectiveRoute.thread_id
-          ? effectiveRoute.channel_name ? `In #${effectiveRoute.channel_name}` : `Parent ${effectiveRoute.channel_id}`
-          : "Channel"}
-        {effectiveRoute.updated_at ? ` - ${formatLongDateTime(effectiveRoute.updated_at)}` : ""}
-      </small>
-      {actions}
     </div>
   );
 }

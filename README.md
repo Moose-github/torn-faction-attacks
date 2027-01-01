@@ -499,9 +499,10 @@ Setup:
 1. Apply migration `0214_create_bank_requests.sql` before deploying the Worker and dashboard.
 2. Give the bot View Channel, Send Messages and Embed Links in the bankers' private
    channel. To ping the role, it must be mentionable or the bot needs Mention Everyone there.
-3. In **Admin → Discord → Discord alerts → Banking requests**, choose the channel and
-   the Banker role under **Edit mentions**. Requests are refused until a channel is
-   chosen, and never use the default fallback. Turning the alert off stops new requests.
+3. In **Admin → Discord → Banking**, choose the bankers' channel, then the Banker role
+   under **Who gets pinged**. Requests are refused until a channel is
+   chosen, and never use the default fallback. Turning off
+   **Accept withdrawal requests** stops new ones.
 4. Run `npm run discord:commands:guild` (or `npm run discord:commands:global` if using
    global registration) to publish `/withdraw`.
 

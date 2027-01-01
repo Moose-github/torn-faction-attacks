@@ -1,5 +1,8 @@
-import { DISCORD_ADMIN_ALERTS, DISCORD_DEFAULT_ALERT_ROUTE_KEY, type DiscordAlertKey } from "../../../../shared/discordAlertCatalog";
+import { DISCORD_ADMIN_ALERTS, DISCORD_ALERT_KEYS, DISCORD_DEFAULT_ALERT_ROUTE_KEY, type DiscordAlertKey } from "../../../../shared/discordAlertCatalog";
 import type { DiscordAlertSettingsMap } from "../../../../shared/discordAlertSettings";
+
+// Banking requests are set up on their own tab.
+const LISTED_ALERTS = DISCORD_ADMIN_ALERTS.filter(alert => alert.key !== DISCORD_ALERT_KEYS.bankRequest);
 
 export type DiscordAlertDisplayRow = {
   key: string;
@@ -22,7 +25,7 @@ export function discordAlertRows(
       kind: "status", key: DISCORD_DEFAULT_ALERT_ROUTE_KEY, label: "Default fallback",
       description: "Fallback bot channel used when an alert does not have its own route.", statusLabel: "Fallback",
     },
-    ...DISCORD_ADMIN_ALERTS.map((alert): DiscordAlertDisplayRow => {
+    ...LISTED_ALERTS.map((alert): DiscordAlertDisplayRow => {
       const setting = settings[alert.key];
       const copy = { key: alert.key, label: alert.admin.label, description: alert.admin.description };
       return setting ? {
@@ -35,6 +38,6 @@ export function discordAlertRows(
 
 export function discordAlertStatus(settings: DiscordAlertSettingsMap, loading: boolean): string {
   if (loading) return "Loading";
-  const available = DISCORD_ADMIN_ALERTS.flatMap(alert => settings[alert.key] ? [settings[alert.key]!] : []);
+  const available = LISTED_ALERTS.flatMap(alert => settings[alert.key] ? [settings[alert.key]!] : []);
   return available.length ? `${available.filter(setting => setting.enabled).length}/${available.length} active` : "Unavailable";
 }
