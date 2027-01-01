@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createManualEvent, updateEvent, deleteWar } from "../src/wars";
+import { createManualEvent, endActiveWar, updateEvent, deleteWar } from "../src/wars";
 import { initializeIndependentEvents, refreshEventTracking } from "../src/eventTracking";
 import { finishEventTracking } from "../src/warLifecycle";
 import { rebuildWarStatsFromRaw, applyIncrementalWarSummaries, applyIncrementalEventSummaries, refreshPendingWarSummaries } from "../src/warStats";
@@ -176,6 +176,20 @@ describe("independent event tracking", () => {
     expect(db.prepare("SELECT final_requested_at FROM event_competition_state WHERE war_id = ?").get(eventId)?.final_requested_at).toBe(START + 901);
     expect(db.prepare("SELECT attacks_vs_enemy_total FROM war_summary WHERE war_id = ?").get(eventId)?.attacks_vs_enemy_total).toBe(2);
     expect(globalWar()).toEqual({ active_war_id: 1, war_state: "current" });
+  });
+
+  it.each([true, false])("finishes the selected event on request (war in progress: %s)", async warInProgress => {
+    if (!warInProgress) db.exec("UPDATE sync_state SET active_war_id = NULL, war_state = 'none' WHERE name = 'attacks'");
+    const before = globalWar();
+    const eventId = await create({ event_type: "general", status: "active", practical_finish_time: null });
+    await refreshEventTracking(env);
+    const response = await endActiveWar(request({ war_id: eventId }), env);
+    expect(response.status).toBe(200);
+    expect(db.prepare("SELECT status, practical_finish_time FROM wars WHERE id = ?").get(eventId))
+      .toEqual({ status: "ended", practical_finish_time: START + 600 });
+    expect(db.prepare("SELECT status FROM wars WHERE id = 1").get()?.status).toBe("active");
+    expect(globalWar()).toEqual(before);
+    expect((await endActiveWar(request({ war_id: eventId }), env)).status).toBe(409);
   });
 
   it("updates new event buckets immediately without rewriting history on later minutes or hours", async () => {

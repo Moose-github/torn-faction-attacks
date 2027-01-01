@@ -39,7 +39,6 @@ describe("finish the selected active tracker", () => {
 
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ ok: false, code: "ACTIVE_WAR_CHANGED" });
-    expect(env.DB.prepare).not.toHaveBeenCalled();
     expect(finishEventTracking).not.toHaveBeenCalled();
     expect(endWarPractically).not.toHaveBeenCalled();
   });
@@ -54,9 +53,18 @@ describe("finish the selected active tracker", () => {
 
   it("does not finish a tracker when none is current", async () => {
     vi.mocked(readSyncState).mockResolvedValue(null);
-    const response = await endActiveWar(request({ war_id: 7 }), envWithWar("event"));
+    const response = await endActiveWar(request({ war_id: 7 }), envWithWar("real"));
 
     expect(response.status).toBe(400);
+    expect(finishEventTracking).not.toHaveBeenCalled();
+    expect(endWarPractically).not.toHaveBeenCalled();
+  });
+
+  it("rejects an event that is not active", async () => {
+    const response = await endActiveWar(request({ war_id: 9 }), envWithWar("event", "ended"));
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ ok: false, code: "ACTIVE_WAR_CHANGED" });
     expect(finishEventTracking).not.toHaveBeenCalled();
   });
 
@@ -88,10 +96,11 @@ function request(body?: unknown): Request {
   });
 }
 
-function envWithWar(warType: "real" | "event"): Env {
+function envWithWar(warType: "real" | "event", status = "active"): Env {
   const statement = {
     bind: vi.fn().mockReturnThis(),
     first: vi.fn().mockResolvedValue({
+      status,
       practical_start_time: 100,
       enemy_faction_id: warType === "event" ? null : 123,
       war_type: warType,

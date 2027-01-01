@@ -1093,35 +1093,28 @@ export async function endActiveWar(request: Request, env: Env): Promise<Response
     return handleMutationError(err);
   }
 
-  const syncState = await readSyncState(env, SOURCE_NAME);
-  const activeWarId = syncState?.war_state === "current" ? syncState.active_war_id : null;
+  // Events run on their own clock and never hold the global active-war slot, so an
+  // explicitly selected event is checked against its own status instead.
+  const selected = requestedWarId === null ? null : await readTrackerToEnd(env, requestedWarId);
+  const selectedEvent = selected?.war_type === "event" ? selected : null;
+  let activeWarId = selectedEvent ? requestedWarId : null;
+
+  if (selectedEvent) {
+    if (selectedEvent.status !== "active") return trackerNoLongerActiveResponse();
+  } else {
+    const syncState = await readSyncState(env, SOURCE_NAME);
+    activeWarId = syncState?.war_state === "current" ? syncState.active_war_id : null;
+  }
+
   if (!activeWarId) {
     return json({ ok: false, error: "No current war" }, 400);
   }
 
   if (requestedWarId !== null && requestedWarId !== activeWarId) {
-    return json({
-      ok: false,
-      error: "The selected tracker is no longer active. Refresh before trying again.",
-      code: "ACTIVE_WAR_CHANGED",
-    }, 409);
+    return trackerNoLongerActiveResponse();
   }
 
-  const activeWar = (await env.DB.prepare(
-    `
-    SELECT practical_start_time, enemy_faction_id, war_type
-    FROM wars
-    WHERE id = ?
-    LIMIT 1
-    `,
-  )
-    .bind(activeWarId)
-    .first()) as {
-    practical_start_time: number;
-    enemy_faction_id: number | null;
-    war_type: string | null;
-  } | null;
-
+  const activeWar = selected ?? await readTrackerToEnd(env, activeWarId);
   if (!activeWar) {
     return json({ ok: false, error: "Current war not found", code: "WAR_NOT_FOUND" }, 404);
   }
@@ -1172,6 +1165,32 @@ export async function endActiveWar(request: Request, env: Env): Promise<Response
   }
 
   return json({ ok: true, war_id: activeWarId, practical_finish_time: endedAt });
+}
+
+function trackerNoLongerActiveResponse(): Response {
+  return json({
+    ok: false,
+    error: "The selected tracker is no longer active. Refresh before trying again.",
+    code: "ACTIVE_WAR_CHANGED",
+  }, 409);
+}
+
+async function readTrackerToEnd(env: Env, warId: number) {
+  return env.DB.prepare(
+    `
+    SELECT status, practical_start_time, enemy_faction_id, war_type
+    FROM wars
+    WHERE id = ?
+    LIMIT 1
+    `,
+  )
+    .bind(warId)
+    .first<{
+      status: string;
+      practical_start_time: number;
+      enemy_faction_id: number | null;
+      war_type: string | null;
+    }>();
 }
 
 async function readWarById(env: Env, warId: number): Promise<WarRow | null> {
