@@ -42,7 +42,8 @@ and global-war responses include the same phase summary for termed wars.
 | `remove_history` | Completed `phase_id` |
 | `retry` | None; retry a pending statistics rebuild |
 
-Times are Unix seconds; the dashboard labels date inputs TCT/UTC. Targets must be
+Times are Unix seconds; the dashboard shows and reads them in the time zone chosen in
+Settings (local or TCT/UTC) and labels the inputs with it. Targets must be
 positive. Phase windows cannot overlap or share an attack boundary. Historical
 boundaries are explicit: changing a historical target does not move its finish.
 Removed phases and before/after corrections remain in the database audit.

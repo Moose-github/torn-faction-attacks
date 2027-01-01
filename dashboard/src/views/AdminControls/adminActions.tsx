@@ -9,7 +9,7 @@ export function useAdminAction() {
   const actionInFlight = React.useRef(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  async function runAdminAction(label: string, action: () => Promise<unknown>, options: { refresh?: Array<() => Promise<void>> } = {}) {
+  async function runAdminAction(label: string, action: () => Promise<unknown>, options: { refresh?: Array<() => Promise<unknown>> } = {}) {
     if (actionInFlight.current) return;
     actionInFlight.current = true;
     setIsBusy(label);
@@ -32,6 +32,14 @@ export function useAdminAction() {
   }
 
   return { isBusy, result, setResult, error, setError, runAdminAction };
+}
+
+/** Shown instead of a form or empty list when its saved data could not be read. */
+export function AdminLoadError({ message, busy = false, onRetry }: { message: string; busy?: boolean; onRetry: () => void }) {
+  return <div className="error-panel admin-load-error" role="alert">
+    <span>{message}</span>
+    <button type="button" className="admin-button" disabled={busy} onClick={onRetry}>{busy ? "Retrying…" : "Retry"}</button>
+  </div>;
 }
 
 export function AdminActionResult({ result }: { result: ActionResult }) {

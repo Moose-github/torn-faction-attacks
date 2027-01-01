@@ -13,7 +13,7 @@ import type { Env } from "../src/types";
 import { runPracticalPhaseHooks } from "../src/war/lifecycleHooks";
 import { applyIncrementalWarSummaries, rebuildWarStatsFromRaw, refreshPendingWarSummaries } from "../src/warStats";
 import { updateOfficialWar } from "../src/wars";
-import { toPracticalWarEditPayload, warToForm } from "../dashboard/src/views/AdminControls";
+import { toPracticalWarEditPayload, warToForm, withSavedPhaseFields } from "../dashboard/src/views/AdminControls";
 import type { WarSummary } from "../dashboard/src/api";
 
 vi.mock("../src/ingestion", async (original) => ({
@@ -270,6 +270,14 @@ describe("practical phase database and lifecycle", () => {
       practical_revision: 1,
     });
     expect((await readPracticalPhases(env, 1))[0]).toMatchObject({ start_time: base, finish_time: base + 12 * 3600 });
+  });
+
+  it("keeps unsaved war edits when a phase change is saved", () => {
+    const war = { ...db.prepare("SELECT * FROM wars WHERE id=1").get(), war_type: "termed" } as unknown as WarSummary;
+    const form = { ...warToForm(war), memberRespectLimit: "999", enemyTargetRespect: "50" };
+    expect(withSavedPhaseFields(form, { ...war, practical_revision: 42, faction_respect_limit: 7500 })).toMatchObject({
+      practicalRevision: 42, factionRespectLimit: "7500", memberRespectLimit: "999", enemyTargetRespect: "50",
+    });
   });
 
   it("retains practical-window input when converting a real war to termed", () => {

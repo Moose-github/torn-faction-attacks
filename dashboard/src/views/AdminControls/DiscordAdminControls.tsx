@@ -17,7 +17,7 @@ import { formatLongDateTime } from "../../utils/format";
 import { discordAlertByKey, discordAlertUsesDefaultRoute, DISCORD_DEFAULT_ALERT_ROUTE_KEY as DEFAULT_DISCORD_ALERT_ROUTE_KEY } from "../../../../shared/discordAlertCatalog";
 import type { DiscordAlertSettingsMap } from "../../../../shared/discordAlertSettings";
 import { discordAlertSettingsFromResponse } from "../../../../shared/discordAlertSettingsCompatibility";
-import { AdminActionResult, useAdminAction } from "./adminActions";
+import { AdminActionResult, AdminLoadError, useAdminAction } from "./adminActions";
 import { AdminTabs } from "./AdminTabs";
 import { discordAlertRows, discordAlertStatus } from "./discordAlertRows";
 import { DiscordMessageDelete } from "./DiscordMessageDelete";
@@ -42,6 +42,7 @@ export function DiscordAdminControls() {
   const [discordTravelTargetForm, setDiscordTravelTargetForm] = React.useState({ factionId: "", factionName: "" });
   const [discordTravelTarget, setDiscordTravelTarget] =
     React.useState<DiscordTravelTrackerTargetResponse | null>(null);
+  const [discordTravelTargetError, setDiscordTravelTargetError] = React.useState<string | null>(null);
   const [isLoadingDiscordTravelTarget, setIsLoadingDiscordTravelTarget] = React.useState(false);
   const [discordAlertSettings, setDiscordAlertSettings] = React.useState<DiscordAlertSettingsMap>({});
   const [discordAlertRoutes, setDiscordAlertRoutes] =
@@ -68,6 +69,7 @@ export function DiscordAdminControls() {
 
   async function loadDiscordTravelTarget() {
     setIsLoadingDiscordTravelTarget(true);
+    setDiscordTravelTargetError(null);
     try {
       const response = await getDiscordTravelTrackerTarget();
       setDiscordTravelTarget(response);
@@ -75,8 +77,9 @@ export function DiscordAdminControls() {
         factionId: current.factionId || String(response.manual_target?.faction_id ?? ""),
         factionName: current.factionName || (response.manual_target?.faction_name ?? ""),
       }));
-    } catch {
+    } catch (err) {
       setDiscordTravelTarget(null);
+      setDiscordTravelTargetError(err instanceof Error ? err.message : String(err));
     } finally {
       setIsLoadingDiscordTravelTarget(false);
     }
@@ -204,6 +207,14 @@ export function DiscordAdminControls() {
 
         <section className="panel admin-panel-discord-travel">
           <PanelHeader title="Travel tracker" aside={discordTravelTrackerStatus} />
+          {discordTravelTargetError ? (
+            <AdminLoadError
+              message={`Could not load the travel tracker settings. ${discordTravelTargetError}`}
+              busy={isLoadingDiscordTravelTarget}
+              onRetry={() => void loadDiscordTravelTarget()}
+            />
+          ) : null}
+          {!discordTravelTarget ? (discordTravelTargetError ? null : <p>Loading travel tracker settings…</p>) : <>
           <form
             className="admin-form"
             onSubmit={(event) => {
@@ -224,7 +235,7 @@ export function DiscordAdminControls() {
             <label className="checkbox-row admin-form-wide">
               <input
                 type="checkbox"
-                checked={discordTravelTarget?.target_tracker.enabled ?? true}
+                checked={discordTravelTarget.target_tracker.enabled}
                 disabled={isBusy !== null || isLoadingDiscordTravelTarget}
                 onChange={(event) =>
                   runTravelAction("Update target travel tracker", () =>
@@ -239,7 +250,7 @@ export function DiscordAdminControls() {
             <label className="checkbox-row admin-form-wide">
               <input
                 type="checkbox"
-                checked={discordTravelTarget?.home_tracker.enabled ?? false}
+                checked={discordTravelTarget.home_tracker.enabled}
                 disabled={isBusy !== null || isLoadingDiscordTravelTarget}
                 onChange={(event) =>
                   runTravelAction("Update home travel tracker", () =>
@@ -340,6 +351,7 @@ export function DiscordAdminControls() {
               value={formatOptionalUnixTime(discordTravelTarget?.home_tracker.last_synced_at ?? null)}
             />
           </div>
+          </>}
         </section>
 
         <DiscordMessageCompose disabled={isBusy !== null} />

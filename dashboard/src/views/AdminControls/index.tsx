@@ -48,7 +48,9 @@ import {
 } from "../../api";
 import { PanelHeader } from "../../components/Common";
 import { formatLongDateTime, formatNumber } from "../../utils/format";
-import { AdminActionResult, useAdminAction } from "./adminActions";
+import { dateTimeInputValue, dateTimeInputZone, secondsFromDateTimeInput } from "../../utils/dateTimeInput";
+import { AdminActionResult, AdminLoadError, useAdminAction } from "./adminActions";
+import { adminGrantConfirmation, adminGrantTarget } from "./adminGrant";
 import { AdminTabs } from "./AdminTabs";
 import { RankedWarResearch } from "./RankedWarResearch";
 
@@ -69,7 +71,7 @@ export function AdminControls() {
   const [isAuthenticating, setIsAuthenticating] = React.useState(false);
   const [importWarForm, setImportWarForm] = React.useState<AdminWarFormState>(() => ({
     ...defaultWarForm(),
-    finishTime: dateTimeLocalFromSeconds(Math.floor(Date.now() / 1000)),
+    finishTime: dateTimeInputValue(Math.floor(Date.now() / 1000)),
     finishEpoch: String(Math.floor(Date.now() / 1000)),
   }));
   const [createEventForm, setCreateEventForm] = React.useState<AdminWarFormState>(() =>
@@ -77,9 +79,9 @@ export function AdminControls() {
   );
   const [eventImportForm, setEventImportForm] = React.useState<AdminWarFormState>(() => ({
     ...defaultEventForm(),
-    startTime: dateTimeLocalFromSeconds(Math.floor(Date.now() / 1000) - 3600),
+    startTime: dateTimeInputValue(Math.floor(Date.now() / 1000) - 3600),
     startEpoch: String(Math.floor(Date.now() / 1000) - 3600),
-    finishTime: dateTimeLocalFromSeconds(Math.floor(Date.now() / 1000)),
+    finishTime: dateTimeInputValue(Math.floor(Date.now() / 1000)),
     finishEpoch: String(Math.floor(Date.now() / 1000)),
     status: "ended",
   }));
@@ -90,6 +92,9 @@ export function AdminControls() {
     fetchMissing: false,
   });
   const [wars, setWars] = React.useState<WarSummary[]>([]);
+  const [warsLoaded, setWarsLoaded] = React.useState(false);
+  const [isLoadingWars, setIsLoadingWars] = React.useState(false);
+  const [warsError, setWarsError] = React.useState<string | null>(null);
   const [currentWarEditForm, setCurrentWarEditForm] = React.useState<AdminWarFormState>(() =>
     defaultWarForm(),
   );
@@ -108,8 +113,8 @@ export function AdminControls() {
     finishWindow: "official" as ExportBoundaryWindow,
     linkedStatus: "linked" as "linked" | "matching" | "unlinked",
     columns: "standard" as "standard" | "debug",
-    customStartTime: dateTimeLocalFromSeconds(Math.floor(Date.now() / 1000) - 3600),
-    customFinishTime: dateTimeLocalFromSeconds(Math.floor(Date.now() / 1000)),
+    customStartTime: dateTimeInputValue(Math.floor(Date.now() / 1000) - 3600),
+    customFinishTime: dateTimeInputValue(Math.floor(Date.now() / 1000)),
     customStartEpoch: String(Math.floor(Date.now() / 1000) - 3600),
     customFinishEpoch: String(Math.floor(Date.now() / 1000)),
   });
@@ -120,6 +125,7 @@ export function AdminControls() {
   const [isLoadingAdmins, setIsLoadingAdmins] = React.useState(false);
   const [xanaxCompetition, setXanaxCompetition] =
     React.useState<AdminXanaxCompetitionResponse | null>(null);
+  const [xanaxError, setXanaxError] = React.useState<string | null>(null);
   const [isLoadingXanaxCompetition, setIsLoadingXanaxCompetition] = React.useState(false);
   const [xanaxSettingsForm, setXanaxSettingsForm] = React.useState({
     enabled: true,
@@ -136,8 +142,8 @@ export function AdminControls() {
   const [statsImagePreviewType, setStatsImagePreviewType] =
     React.useState<EnemyStatsImagePreviewType>("comparison");
   const [attackWindowForm, setAttackWindowForm] = React.useState({
-    startTime: dateTimeLocalFromSeconds(Math.floor(Date.now() / 1000) - 3600),
-    finishTime: dateTimeLocalFromSeconds(Math.floor(Date.now() / 1000)),
+    startTime: dateTimeInputValue(Math.floor(Date.now() / 1000) - 3600),
+    finishTime: dateTimeInputValue(Math.floor(Date.now() / 1000)),
     startEpoch: String(Math.floor(Date.now() / 1000) - 3600),
     finishEpoch: String(Math.floor(Date.now() / 1000)),
     limit: "100",
@@ -149,6 +155,7 @@ export function AdminControls() {
     callsPerMinutePerKey: "35",
   });
   const [lifestyleRepairJobs, setLifestyleRepairJobs] = React.useState<MemberLifestyleRepairJob[]>([]);
+  const [lifestyleRepairJobsError, setLifestyleRepairJobsError] = React.useState<string | null>(null);
   const [isLoadingLifestyleRepairJobs, setIsLoadingLifestyleRepairJobs] = React.useState(false);
   const [reportExemptionMembers, setReportExemptionMembers] = React.useState<HomeFactionReportExemptionMember[]>([]);
   const [reportExemptionsError, setReportExemptionsError] = React.useState<string | null>(null);
@@ -160,37 +167,51 @@ export function AdminControls() {
   const [activeAdminTab, setActiveAdminTab] = React.useState<AdminTabKey>("operations");
   const adminTimeMode: AdminWarFormState["timeMode"] = useEpochTime ? "epoch" : "datetime";
 
-  React.useEffect(() => {
-    let cancelled = false;
-
-    async function loadWars() {
-      if (authSession?.access_level !== "admin") {
-        return;
-      }
-
-      try {
-        const response = await getWars("all");
-        if (cancelled) {
-          return;
-        }
-
-        applyLoadedWars(response.wars);
-      } catch {
-        if (!cancelled) {
-          setWars([]);
-        }
-      }
+  async function loadWars() {
+    setIsLoadingWars(true);
+    setWarsError(null);
+    try {
+      applyLoadedWars((await getWars("all")).wars);
+      setWarsLoaded(true);
+    } catch (err) {
+      setWarsError(errorMessage(err));
+    } finally {
+      setIsLoadingWars(false);
     }
+  }
 
-    loadWars();
-    window.addEventListener("practical-phases-changed", loadWars);
-    return () => {
-      cancelled = true;
-      window.removeEventListener("practical-phases-changed", loadWars);
-    };
-  }, [authSession?.access_level, adminTimeMode]);
+  // Saving a phase advances the war's revision. Pick that up without resetting the
+  // selection or any unsaved edits elsewhere on the page.
+  async function refreshAfterPhaseChange() {
+    setWarsError(null);
+    try {
+      const loaded = await refreshWarOptions();
+      const openWar = loaded.find((war) => war.id === currentOfficialWar?.id);
+      const historicalWar = loaded.find((war) => war.id === Number(selectedHistoricalWarId));
+      if (openWar) setCurrentWarEditForm((current) => withSavedPhaseFields(current, openWar));
+      if (historicalWar) setHistoricalWarEditForm((current) => withSavedPhaseFields(current, historicalWar));
+    } catch (err) {
+      setWarsError(errorMessage(err));
+    }
+  }
+
+  const phaseChangeHandler = React.useRef(refreshAfterPhaseChange);
+  const timeModeRef = React.useRef(adminTimeMode);
+  React.useEffect(() => {
+    phaseChangeHandler.current = refreshAfterPhaseChange;
+    timeModeRef.current = adminTimeMode;
+  });
+
+  React.useEffect(() => {
+    if (authSession?.access_level !== "admin") return;
+    void loadWars();
+    const onPhasesChanged = () => void phaseChangeHandler.current();
+    window.addEventListener("practical-phases-changed", onPhasesChanged);
+    return () => window.removeEventListener("practical-phases-changed", onPhasesChanged);
+  }, [authSession?.access_level]);
 
   function applyLoadedWars(loadedWars: WarSummary[]) {
+    const adminTimeMode = timeModeRef.current;
     setWars(loadedWars);
 
     const firstExportableWar = loadedWars.find(isExportableWar);
@@ -285,9 +306,11 @@ export function AdminControls() {
     finally { setIsLoadingAdmins(false); }
   }
 
-  async function refreshWarOptions() {
+  async function refreshWarOptions(): Promise<WarSummary[]> {
     const loaded = (await getWars("all")).wars;
     setWars(loaded);
+    setWarsLoaded(true);
+    setWarsError(null);
     setRelinkForm(current => loaded.some(war => String(war.id) === current.warId) ? current : { ...current, warId: "" });
     setRebuildWarId(current => loaded.some(war => String(war.id) === current) ? current : "");
     setRestartTrackingWarId(current => loaded.some(war => String(war.id) === current) ? current : "");
@@ -304,6 +327,7 @@ export function AdminControls() {
       setSelectedEventId(next ? String(next.id) : "");
       setEventEditForm(next ? convertWarFormTimeMode(warToForm(next), adminTimeMode) : defaultEventForm());
     }
+    return loaded;
   }
 
   function runWarAction(label: string, action: () => Promise<unknown>) {
@@ -323,11 +347,11 @@ export function AdminControls() {
   }
 
   function confirmRebuildAllStats(): boolean {
-    if (rebuildWarId.trim() !== "") {
+    if (rebuildWarId !== "all") {
       return true;
     }
 
-    return window.confirm("Rebuild stats for all wars? This can take longer than rebuilding a selected war.");
+    return window.confirm(`Rebuild stats for all ${wars.length} wars and events? This can take much longer than rebuilding one.`);
   }
 
   function applyEventResponse(response: unknown) {
@@ -353,11 +377,12 @@ export function AdminControls() {
 
   async function loadLifestyleRepairJobs() {
     setIsLoadingLifestyleRepairJobs(true);
+    setLifestyleRepairJobsError(null);
     try {
       const response = await getMemberLifestyleRepairJobs();
       setLifestyleRepairJobs(response.jobs);
-    } catch {
-      setLifestyleRepairJobs([]);
+    } catch (err) {
+      setLifestyleRepairJobsError(errorMessage(err));
     } finally {
       setIsLoadingLifestyleRepairJobs(false);
     }
@@ -386,6 +411,7 @@ export function AdminControls() {
 
   async function loadXanaxCompetition(updateForm = true) {
     setIsLoadingXanaxCompetition(true);
+    setXanaxError(null);
     try {
       const response = await getAdminXanaxCompetition();
       setXanaxCompetition(response);
@@ -399,8 +425,8 @@ export function AdminControls() {
         monthKey: response.settings.month_key,
         prizePaid: current.prizePaid || String(response.settings.current_prize),
       }));
-    } catch {
-      setXanaxCompetition(null);
+    } catch (err) {
+      setXanaxError(errorMessage(err));
     } finally {
       setIsLoadingXanaxCompetition(false);
     }
@@ -417,6 +443,7 @@ export function AdminControls() {
 
   React.useEffect(() => { setResult(null); setError(null); }, [activeAdminTab]);
 
+  const grantTarget = adminGrantTarget(adminGrantForm.tornUserId, reportExemptionMembers, adminUsers);
   const canRelink = isBusy === null && (relinkForm.scope === "all" || wars.some(war => String(war.id) === relinkForm.warId));
   const exportableWars = wars.filter(isExportableWar);
   const officialWars = wars.filter(isOfficialWar);
@@ -478,7 +505,7 @@ export function AdminControls() {
           <PanelHeader title="Admin access required" />
           <p>
             Signed in as {authSession.user.name ?? `Torn user ${authSession.user.id}`}, but this
-            Torn user ID is not in the D1 admin allowlist.
+            Torn user ID is not on the admin list.
           </p>
           <button type="button" className="admin-button" onClick={logout}>
             Sign out
@@ -498,6 +525,15 @@ export function AdminControls() {
       />
       {isBusy ? <p role="status" className="admin-action-notice">{isBusy}…</p> : null}
       {result ? <AdminActionResult result={result} /> : null}
+      {activeAdminTab === "wars" || activeAdminTab === "reporting" || activeAdminTab === "maintenance" ? (
+        warsError ? (
+          <AdminLoadError
+            message={`${warsLoaded ? "Could not refresh wars and events, so the lists may be out of date." : "Could not load wars and events."} ${warsError}`}
+            busy={isLoadingWars}
+            onRetry={() => void (warsLoaded ? phaseChangeHandler.current() : loadWars())}
+          />
+        ) : !warsLoaded ? <p role="status" className="admin-action-notice">Loading wars and events…</p> : null
+      ) : null}
       <section
         id={`admin-panel-${activeAdminTab}`}
         className="admin-grid admin-tab-workspace"
@@ -509,19 +545,17 @@ export function AdminControls() {
         <>
         <section className="panel admin-panel-access">
           <PanelHeader title="Admin access" />
-          <div className="admin-metric-list admin-form-wide">
-            <MetricLine
-              label="Signed in"
-              value={authSession.user.name ?? `Torn user ${authSession.user.id}`}
-            />
-            <MetricLine label="Access level" value={authSession.access_level} />
-          </div>
           <form
             className="admin-form"
             onSubmit={(event) => {
               event.preventDefault();
+              const { userId } = grantTarget;
+              if (userId === null || !window.confirm(adminGrantConfirmation(grantTarget))) return;
               runAccessAction("Grant admin access", () =>
-                grantAdminAccess(Number(adminGrantForm.tornUserId.trim())),
+                grantAdminAccess(userId).then((response) => {
+                  setAdminGrantForm({ tornUserId: "" });
+                  return response;
+                }),
               );
             }}
           >
@@ -532,16 +566,20 @@ export function AdminControls() {
                 value={adminGrantForm.tornUserId}
                 onChange={(event) => setAdminGrantForm({ tornUserId: event.target.value })}
                 placeholder="1234567"
+                aria-describedby="admin-grant-target"
                 required
               />
             </label>
             <button
               type="submit"
               className="admin-button primary"
-              disabled={isBusy !== null || adminGrantForm.tornUserId.trim().length === 0}
+              disabled={isBusy !== null || isLoadingAdmins || grantTarget.userId === null}
             >
-              Grant admin
+              {grantTarget.userId !== null && grantTarget.name ? `Grant admin to ${grantTarget.name}` : "Grant admin"}
             </button>
+            <p id="admin-grant-target" role="status" className={`admin-form-wide admin-grant-target${grantTarget.warning ? " is-warning" : ""}`}>
+              {grantTarget.message}
+            </p>
             <button
               type="button"
               className="admin-button admin-form-wide"
@@ -549,14 +587,6 @@ export function AdminControls() {
               onClick={loadAdminUsers}
             >
               {isLoadingAdmins ? "Loading admins" : "Refresh admin list"}
-            </button>
-            <button
-              type="button"
-              className="admin-button admin-form-wide"
-              disabled={isBusy !== null}
-              onClick={logout}
-            >
-              Sign out
             </button>
           </form>
           {adminUsersError ? <p role="alert" className="error-panel">{adminUsersError}</p> : null}
@@ -631,7 +661,7 @@ export function AdminControls() {
                   setCurrentWarEditForm((current) => {
                     const next = {
                       ...current,
-                      startTime: dateTimeLocalFromSeconds(now),
+                      startTime: dateTimeInputValue(now),
                       startEpoch: String(now),
                     };
                     return convertWarFormTimeMode(next, adminTimeMode);
@@ -649,7 +679,7 @@ export function AdminControls() {
                   setCurrentWarEditForm((current) => {
                     const next = {
                       ...current,
-                      finishTime: dateTimeLocalFromSeconds(now),
+                      finishTime: dateTimeInputValue(now),
                       finishEpoch: String(now),
                     };
                     return convertWarFormTimeMode(next, adminTimeMode);
@@ -664,7 +694,7 @@ export function AdminControls() {
                 className="admin-button primary admin-form-wide"
                 disabled={isBusy !== null}
               >
-                Confirm changes
+                Save war
               </button>
             </form>
           </section>
@@ -733,7 +763,7 @@ export function AdminControls() {
                   className="admin-button primary admin-form-wide"
                   disabled={isBusy !== null || !selectedHistoricalWarId}
                 >
-                  Confirm changes
+                  Save war
                 </button>
               </form>
             </section>
@@ -764,7 +794,7 @@ export function AdminControls() {
           <section className="panel admin-event-command">
             <PanelHeader
               title="Edit event"
-              aside={events.length === 0 ? "No events" : currentEvent ? `Active: ${currentEvent.name}` : `${events.length} events`}
+              aside={!warsLoaded ? (warsError ? "Unavailable" : "Loading") : events.length === 0 ? "No events" : currentEvent ? `Active: ${currentEvent.name}` : `${events.length} events`}
             />
             <form
               className="admin-form"
@@ -836,7 +866,7 @@ export function AdminControls() {
                     convertWarFormTimeMode({
                       ...current,
                       status: "active",
-                      startTime: dateTimeLocalFromSeconds(now),
+                      startTime: dateTimeInputValue(now),
                       startEpoch: String(now),
                     }, adminTimeMode),
                   );
@@ -927,7 +957,7 @@ export function AdminControls() {
                     convertWarFormTimeMode({
                       ...current,
                       status: "active",
-                      startTime: dateTimeLocalFromSeconds(now),
+                      startTime: dateTimeInputValue(now),
                       startEpoch: String(now),
                     }, adminTimeMode),
                   );
@@ -1013,8 +1043,16 @@ export function AdminControls() {
         <section className="panel admin-panel-xanax-competition">
           <PanelHeader
             title="Xanax competition"
-            aside={isLoadingXanaxCompetition ? "Loading" : xanaxCompetition ? formatPrize(xanaxCompetition.settings.current_prize) : "Unavailable"}
+            aside={isLoadingXanaxCompetition ? "Loading" : xanaxCompetition && !xanaxError ? formatPrize(xanaxCompetition.settings.current_prize) : "Unavailable"}
           />
+          {xanaxError ? (
+            <AdminLoadError
+              message={`Could not load the competition settings, so saving is off. ${xanaxError}`}
+              busy={isLoadingXanaxCompetition}
+              onRetry={() => void loadXanaxCompetition(!xanaxCompetition)}
+            />
+          ) : null}
+          {!xanaxCompetition ? (xanaxError ? null : <p>Loading competition settings…</p>) : <>
           <form
             className="admin-form"
             onSubmit={(event) => {
@@ -1056,7 +1094,7 @@ export function AdminControls() {
             <button
               type="submit"
               className="admin-button primary admin-form-wide"
-              disabled={isBusy !== null}
+              disabled={isBusy !== null || xanaxError !== null}
             >
               {isBusy === "Update Xanax competition" ? "Saving" : "Save competition settings"}
             </button>
@@ -1095,7 +1133,7 @@ export function AdminControls() {
                 onChange={(event) => setXanaxClaimForm((current) => ({ ...current, memberId: event.target.value }))}
               >
                 <option value="">Select eligible member</option>
-                {(xanaxCompetition?.leaderboard ?? [])
+                {xanaxCompetition.leaderboard
                   .filter((row) => row.eligible)
                   .map((row) => (
                     <option key={row.member_id} value={row.member_id}>
@@ -1123,7 +1161,7 @@ export function AdminControls() {
             <button
               type="submit"
               className="admin-button primary admin-form-wide"
-              disabled={isBusy !== null || xanaxClaimForm.memberId.trim().length === 0}
+              disabled={isBusy !== null || xanaxError !== null || xanaxClaimForm.memberId.trim().length === 0}
             >
               {isBusy === "Record Xanax claim" ? "Recording" : "Record claim"}
             </button>
@@ -1132,20 +1170,20 @@ export function AdminControls() {
           <div className="admin-xanax-summary">
             <MetricLine
               label="Displayed month"
-              value={xanaxCompetition?.settings.month_key ?? currentMonthKey()}
+              value={xanaxCompetition.settings.month_key}
             />
             <MetricLine
               label="Eligible now"
-              value={formatNumber((xanaxCompetition?.leaderboard ?? []).filter((row) => row.eligible).length)}
+              value={formatNumber(xanaxCompetition.leaderboard.filter((row) => row.eligible).length)}
             />
             <MetricLine
               label="Latest data"
-              value={xanaxCompetition?.latest_snapshot_date ?? "-"}
+              value={xanaxCompetition.latest_snapshot_date ?? "-"}
             />
           </div>
-          {(xanaxCompetition?.claims ?? []).length > 0 ? (
+          {xanaxCompetition.claims.length > 0 ? (
             <div className="admin-xanax-claims">
-              {xanaxCompetition!.claims.slice(0, 4).map((claim) => (
+              {xanaxCompetition.claims.slice(0, 4).map((claim) => (
                 <div key={claim.id}>
                   <strong>{claim.member_name ?? `#${claim.member_id}`}</strong>
                   <span>{claim.month_key} | {formatPrize(claim.prize_paid)}</span>
@@ -1154,6 +1192,7 @@ export function AdminControls() {
               ))}
             </div>
           ) : null}
+          </>}
         </section>
 
         </AdminSettingsSection>
@@ -1243,7 +1282,7 @@ export function AdminControls() {
                   </select>
                 </label>
                 <label>
-                  <span>Custom start</span>
+                  <span>{timeFieldLabel("Custom start", adminTimeMode)}</span>
                   {adminTimeMode === "epoch" ? (
                     <input
                       inputMode="numeric"
@@ -1283,7 +1322,7 @@ export function AdminControls() {
                   </select>
                 </label>
                 <label>
-                  <span>Custom finish</span>
+                  <span>{timeFieldLabel("Custom finish", adminTimeMode)}</span>
                   {adminTimeMode === "epoch" ? (
                     <input
                       inputMode="numeric"
@@ -1417,37 +1456,38 @@ export function AdminControls() {
 <AdminSettingsSection section="diagnostics" title="Diagnostics" description="Refresh status, API usage and saved keys">
 <p className="panel-description">View refresh timings, API usage, key health and errors in Data health.</p><a className="admin-button" href="/data-health">Open Data health</a>
 </AdminSettingsSection>
-<AdminSettingsSection section="repairs" title="Repairs" description="Ingestion, statistics, historical data and member repairs">
+<AdminSettingsSection section="repairs" title="Repairs" description="Attacks, statistics, historical data and member repairs">
 <div className="admin-repair-grid"><section className="admin-tool-section admin-maintenance-backfill">
-              <PanelHeader title="Attack ingestion and statistics" />
+              <PanelHeader title="Attacks and statistics" />
               <button
                 type="button"
                 className="admin-button primary"
                 disabled={isBusy !== null}
-                onClick={() => runWarAction("Run ingestion", runIngestion)}
+                onClick={() => runWarAction("Fetch latest attacks", runIngestion)}
               >
-                {isBusy === "Run ingestion" ? "Working" : "Run ingestion"}
+                {isBusy === "Fetch latest attacks" ? "Fetching" : "Fetch latest attacks"}
               </button>
               <form
                 className="admin-form"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (!confirmRebuildAllStats()) {
+                  if (!rebuildWarId || !confirmRebuildAllStats()) {
                     return;
                   }
-                  const warId = Number(rebuildWarId);
                   runWarAction("Rebuild stats", () =>
-                    rebuildStats(rebuildWarId.trim() === "" ? undefined : warId),
+                    rebuildStats(rebuildWarId === "all" ? undefined : Number(rebuildWarId)),
                   );
                 }}
               >
                 <label className="admin-form-wide">
-                  Rebuild one war
+                  War/event to rebuild
                   <select
                     value={rebuildWarId}
+                    required
                     onChange={(event) => setRebuildWarId(event.target.value)}
                   >
-                    <option value="">All wars</option>
+                    <option value="">Select a war/event</option>
+                    <option value="all">All wars and events</option>
                     {wars.map((war) => (
                       <option key={war.id} value={war.id}>
                         #{war.id} {war.name}
@@ -1457,10 +1497,10 @@ export function AdminControls() {
                 </label>
                 <button
                   type="submit"
-                  className="admin-button primary admin-form-wide"
-                  disabled={isBusy !== null}
+                  className={`admin-button ${rebuildWarId === "all" ? "danger" : "primary"} admin-form-wide`}
+                  disabled={isBusy !== null || !rebuildWarId}
                 >
-                  {isBusy === "Rebuild stats" ? "Working" : rebuildWarId ? "Rebuild selected war" : "Rebuild all stats"}
+                  {isBusy === "Rebuild stats" ? "Working" : rebuildWarId === "all" ? "Rebuild all wars and events" : "Rebuild selected war/event"}
                 </button>
               </form>
 </section>
@@ -1490,7 +1530,7 @@ export function AdminControls() {
                 <p className="panel-description admin-form-wide">Preview checks stored attacks without making changes. If fetching is enabled, the final totals may include additional attacks.</p>
                 <button type="button" className="admin-button admin-form-wide" disabled={!canRelink}
                   onClick={() => runAdminAction("Preview attack reassignment", () => previewRelinkAttacks(toRelinkPayload(relinkForm)))}>Preview reassignment</button>
-                <button type="submit" className="admin-button primary admin-form-wide" disabled={!canRelink}>
+                <button type="submit" className={`admin-button ${relinkForm.scope === "all" ? "danger" : "primary"} admin-form-wide`} disabled={!canRelink}>
                   {relinkForm.scope === "all" ? "Reassign all wars and events" : "Reassign selected war/event"}
                 </button>
               </form>
@@ -1544,7 +1584,7 @@ export function AdminControls() {
                 }}
               >
                 <label>
-                  <span>Start time</span>
+                  <span>{timeFieldLabel("Start time", adminTimeMode)}</span>
                   {adminTimeMode === "epoch" ? (
                     <input
                       inputMode="numeric"
@@ -1570,7 +1610,7 @@ export function AdminControls() {
                   )}
                 </label>
                 <label>
-                  <span>Finish time</span>
+                  <span>{timeFieldLabel("Finish time", adminTimeMode)}</span>
                   {adminTimeMode === "epoch" ? (
                     <input
                       inputMode="numeric"
@@ -1629,7 +1669,7 @@ export function AdminControls() {
                 }}
               >
                 <label>
-                  <span>Start date</span>
+                  <span>Start date (TCT / UTC)</span>
                   <input
                     type="date"
                     value={lifestyleRepairForm.startDate}
@@ -1640,7 +1680,7 @@ export function AdminControls() {
                   />
                 </label>
                 <label>
-                  <span>End date</span>
+                  <span>End date (TCT / UTC)</span>
                   <input
                     type="date"
                     value={lifestyleRepairForm.endDate}
@@ -1689,6 +1729,13 @@ export function AdminControls() {
                   {isLoadingLifestyleRepairJobs ? "Loading" : "Refresh repair jobs"}
                 </button>
               </div>
+              {lifestyleRepairJobsError ? (
+                <AdminLoadError
+                  message={`Could not load repair jobs. ${lifestyleRepairJobsError}`}
+                  busy={isLoadingLifestyleRepairJobs}
+                  onRetry={() => void loadLifestyleRepairJobs()}
+                />
+              ) : null}
               {lifestyleRepairJobs.length > 0 ? (
                 <div className="stock-status-table-wrap">
                   <table className="stock-status-table">
@@ -1723,11 +1770,15 @@ export function AdminControls() {
                                 type="button"
                                 className="admin-button danger"
                                 disabled={isBusy !== null}
-                                onClick={() =>
+                                onClick={() => {
+                                  const remaining = Math.max(0, job.total_items - job.completed_items - job.failed_items - job.skipped_items);
+                                  if (!window.confirm(
+                                    `Cancel the repair for ${job.start_date} to ${job.end_date}? Finished items are kept. The remaining ${formatNumber(remaining)} will be skipped, and finishing them needs a new repair job.`,
+                                  )) return;
                                   runRepairAction("Cancel lifestyle repair", () =>
                                     cancelMemberLifestyleRepairJob(job.id),
-                                  )
-                                }
+                                  );
+                                }}
                               >
                                 Cancel
                               </button>
@@ -1740,9 +1791,9 @@ export function AdminControls() {
                     </tbody>
                   </table>
                 </div>
-              ) : (
+              ) : lifestyleRepairJobsError ? null : (
                 <p className="panel-description">
-                  No lifestyle repair jobs have been created yet.
+                  {isLoadingLifestyleRepairJobs ? "Loading repair jobs…" : "No lifestyle repair jobs have been created yet."}
                 </p>
               )}
             </section>
@@ -1805,6 +1856,10 @@ export function AdminControls() {
                 onSubmit={(event) => {
                   event.preventDefault();
                   const warId = Number(restartTrackingWarId);
+                  const warName = wars.find((war) => war.id === warId)?.name ?? `war #${warId}`;
+                  if (!window.confirm(
+                    `Restart enemy tracking for ${warName}? Its saved enemy status and travel timings will be cleared and cannot be restored, and push alerts already sent may be sent again.`,
+                  )) return;
                   runAdminAction("Restart live enemy tracking", () => restartLiveEnemyTracking(warId));
                 }}
               >
@@ -1825,11 +1880,11 @@ export function AdminControls() {
                   </select>
                 </label>
                 <p className="panel-description admin-form-wide">
-                  Clears cached enemy status, travel timing, push-pressure samples, and the last scouting check for the selected war.
+                  Clears saved enemy status, travel timings, the record of sent push alerts and the last scouting check for the selected war. Scouting history is kept.
                 </p>
                 <button
                   type="submit"
-                  className="admin-button admin-form-wide"
+                  className="admin-button danger admin-form-wide"
                   disabled={isBusy !== null || !restartTrackingWarId}
                 >
                   {isBusy === "Restart live enemy tracking" ? "Working" : "Restart live enemy tracking"}
@@ -2027,7 +2082,7 @@ function WarForm({
           <input inputMode="numeric" value={form.tornWarId} onChange={(event) => update("tornWarId", event.target.value)} />
         </label>
         <label>
-          <span>{startTimeLabel}</span>
+          <span>{timeFieldLabel(startTimeLabel, form.timeMode)}</span>
           {form.timeMode === "epoch" ? (
             <input inputMode="numeric" value={form.startEpoch} disabled={practicalTimesDisabled} onChange={(event) => update("startEpoch", event.target.value)} required={!practicalTimesDisabled} />
           ) : (
@@ -2037,7 +2092,7 @@ function WarForm({
         {requireFinishTime ? (
           <>
             <label>
-              <span>{finishTimeLabel}</span>
+              <span>{timeFieldLabel(finishTimeLabel, form.timeMode)}</span>
               {form.timeMode === "epoch" ? (
                 <input inputMode="numeric" value={form.finishEpoch} disabled={practicalTimesDisabled} onChange={(event) => update("finishEpoch", event.target.value)} required={!practicalTimesDisabled} />
               ) : (
@@ -2135,7 +2190,7 @@ function WarFields({
         {canUseTermFields ? (
           <>
             <label>
-              <span>Faction score goal</span>
+              <span>Faction respect limit</span>
               <input
                 inputMode="decimal"
                 disabled={form.phasesManaged} value={form.factionRespectLimit}
@@ -2143,7 +2198,7 @@ function WarFields({
               />
             </label>
             <label>
-              <span>Member score goal</span>
+              <span>Member respect limit</span>
               <input
                 inputMode="decimal"
                 value={form.memberRespectLimit}
@@ -2165,7 +2220,7 @@ function WarFields({
         ) : null}
         {!form.phasesManaged && <>
         <label>
-          <span>{startTimeLabel}</span>
+          <span>{timeFieldLabel(startTimeLabel, form.timeMode)}</span>
           {form.timeMode === "epoch" ? (
             <input inputMode="numeric" value={form.startEpoch} onChange={(event) => update("startEpoch", event.target.value)} required />
           ) : (
@@ -2173,7 +2228,7 @@ function WarFields({
           )}
         </label>
         <label>
-          <span>{finishTimeLabel}</span>
+          <span>{timeFieldLabel(finishTimeLabel, form.timeMode)}</span>
           {form.timeMode === "epoch" ? (
             <input inputMode="numeric" value={form.finishEpoch} onChange={(event) => update("finishEpoch", event.target.value)} />
           ) : (
@@ -2239,7 +2294,7 @@ function WarFields({
         </>
       ) : null}
       <label>
-        <span>{startTimeLabel}</span>
+        <span>{timeFieldLabel(startTimeLabel, form.timeMode)}</span>
         {form.timeMode === "epoch" ? (
           <input inputMode="numeric" value={form.startEpoch} onChange={(event) => update("startEpoch", event.target.value)} required />
         ) : (
@@ -2249,7 +2304,7 @@ function WarFields({
       {showFinishTimes ? (
         <>
           <label>
-            <span>{finishTimeLabel}</span>
+            <span>{timeFieldLabel(finishTimeLabel, form.timeMode)}</span>
             {form.timeMode === "epoch" ? (
               <input inputMode="numeric" value={form.finishEpoch} onChange={(event) => update("finishEpoch", event.target.value)} />
             ) : (
@@ -2259,7 +2314,7 @@ function WarFields({
           {showOfficialTimes ? (
             <>
               <label>
-                <span>Official start time</span>
+                <span>{timeFieldLabel("Official start time", form.timeMode)}</span>
                 {form.timeMode === "epoch" ? (
                   <input inputMode="numeric" value={form.officialStartEpoch} disabled={!canEditTornFields} onChange={(event) => update("officialStartEpoch", event.target.value)} />
                 ) : (
@@ -2267,7 +2322,7 @@ function WarFields({
                 )}
               </label>
               <label>
-                <span>Official finish time</span>
+                <span>{timeFieldLabel("Official finish time", form.timeMode)}</span>
                 {form.timeMode === "epoch" ? (
                   <input inputMode="numeric" value={form.officialFinishEpoch} disabled={!canEditTornFields} onChange={(event) => update("officialFinishEpoch", event.target.value)} />
                 ) : (
@@ -2332,7 +2387,7 @@ function defaultWarForm(): AdminWarFormState {
     name: "",
     status: "active",
     timeMode: "datetime",
-    startTime: dateTimeLocalFromSeconds(Math.floor(Date.now() / 1000)),
+    startTime: dateTimeInputValue(Math.floor(Date.now() / 1000)),
     startEpoch: String(Math.floor(Date.now() / 1000)),
     finishTime: "",
     finishEpoch: "",
@@ -2461,13 +2516,13 @@ export function warToForm(war: WarSummary): AdminWarFormState {
     phasesManaged: war.war_type === "termed",
     name: war.name,
     status: war.status,
-    startTime: dateTimeLocalFromSeconds(war.practical_start_time),
+    startTime: dateTimeInputValue(war.practical_start_time),
     startEpoch: String(war.practical_start_time),
-    finishTime: war.practical_finish_time ? dateTimeLocalFromSeconds(war.practical_finish_time) : "",
+    finishTime: war.practical_finish_time ? dateTimeInputValue(war.practical_finish_time) : "",
     finishEpoch: war.practical_finish_time ? String(war.practical_finish_time) : "",
-    officialStartTime: war.official_start_time ? dateTimeLocalFromSeconds(war.official_start_time) : "",
+    officialStartTime: war.official_start_time ? dateTimeInputValue(war.official_start_time) : "",
     officialStartEpoch: war.official_start_time ? String(war.official_start_time) : "",
-    officialFinishTime: war.official_end_time ? dateTimeLocalFromSeconds(war.official_end_time) : "",
+    officialFinishTime: war.official_end_time ? dateTimeInputValue(war.official_end_time) : "",
     officialFinishEpoch: war.official_end_time ? String(war.official_end_time) : "",
     factionId: war.enemy_faction_id === null ? "" : String(war.enemy_faction_id),
     warType: war.war_type ?? "real",
@@ -2479,6 +2534,17 @@ export function warToForm(war: WarSummary): AdminWarFormState {
     factionRespectLimit: war.faction_respect_limit === null ? "" : String(war.faction_respect_limit),
     enemyTargetRespect: war.enemy_target_respect == null ? "" : String(war.enemy_target_respect),
     memberRespectLimit: war.member_respect_limit === null ? "" : String(war.member_respect_limit),
+  };
+}
+
+/** Applies what a phase change saved on the server and keeps the other, possibly unsaved, fields. */
+export function withSavedPhaseFields(form: AdminWarFormState, war: WarSummary): AdminWarFormState {
+  if (war.war_type !== "termed") return form;
+  const saved = convertWarFormTimeMode(warToForm(war), form.timeMode);
+  return {
+    ...saved,
+    memberRespectLimit: form.memberRespectLimit,
+    enemyTargetRespect: form.enemyTargetRespect,
   };
 }
 
@@ -2500,9 +2566,9 @@ function exportFormForWar(
     ...form,
     warName: war.name,
     customStartTime:
-      form.startWindow === "custom" ? form.customStartTime : dateTimeLocalFromSeconds(start),
+      form.startWindow === "custom" ? form.customStartTime : dateTimeInputValue(start),
     customFinishTime:
-      form.finishWindow === "custom" ? form.customFinishTime : dateTimeLocalFromSeconds(finish),
+      form.finishWindow === "custom" ? form.customFinishTime : dateTimeInputValue(finish),
     customStartEpoch: form.startWindow === "custom" ? form.customStartEpoch : String(start),
     customFinishEpoch: form.finishWindow === "custom" ? form.customFinishEpoch : String(finish),
   };
@@ -2569,13 +2635,13 @@ function convertWarFormTimeMode(
     return {
       ...form,
       timeMode,
-      startEpoch: String(secondsFromDateTimeLocal(form.startTime)),
-      finishEpoch: form.finishTime ? String(secondsFromDateTimeLocal(form.finishTime)) : "",
+      startEpoch: form.startTime ? String(secondsFromDateTimeInput(form.startTime)) : "",
+      finishEpoch: form.finishTime ? String(secondsFromDateTimeInput(form.finishTime)) : "",
       officialStartEpoch: form.officialStartTime
-        ? String(secondsFromDateTimeLocal(form.officialStartTime))
+        ? String(secondsFromDateTimeInput(form.officialStartTime))
         : "",
       officialFinishEpoch: form.officialFinishTime
-        ? String(secondsFromDateTimeLocal(form.officialFinishTime))
+        ? String(secondsFromDateTimeInput(form.officialFinishTime))
         : "",
     };
   }
@@ -2583,13 +2649,13 @@ function convertWarFormTimeMode(
   return {
     ...form,
     timeMode,
-    startTime: dateTimeLocalFromSeconds(Number(form.startEpoch || 0)),
-    finishTime: form.finishEpoch ? dateTimeLocalFromSeconds(Number(form.finishEpoch)) : "",
+    startTime: form.startEpoch ? dateTimeInputValue(Number(form.startEpoch)) : "",
+    finishTime: form.finishEpoch ? dateTimeInputValue(Number(form.finishEpoch)) : "",
     officialStartTime: form.officialStartEpoch
-      ? dateTimeLocalFromSeconds(Number(form.officialStartEpoch))
+      ? dateTimeInputValue(Number(form.officialStartEpoch))
       : "",
     officialFinishTime: form.officialFinishEpoch
-      ? dateTimeLocalFromSeconds(Number(form.officialFinishEpoch))
+      ? dateTimeInputValue(Number(form.officialFinishEpoch))
       : "",
   };
 }
@@ -2601,15 +2667,15 @@ function convertExportFormTimeMode(
   if (timeMode === "epoch") {
     return {
       ...form,
-      customStartEpoch: String(secondsFromDateTimeLocal(form.customStartTime)),
-      customFinishEpoch: String(secondsFromDateTimeLocal(form.customFinishTime)),
+      customStartEpoch: String(secondsFromDateTimeInput(form.customStartTime)),
+      customFinishEpoch: String(secondsFromDateTimeInput(form.customFinishTime)),
     };
   }
 
   return {
     ...form,
-    customStartTime: dateTimeLocalFromSeconds(Number(form.customStartEpoch || 0)),
-    customFinishTime: dateTimeLocalFromSeconds(Number(form.customFinishEpoch || 0)),
+    customStartTime: dateTimeInputValue(Number(form.customStartEpoch || 0)),
+    customFinishTime: dateTimeInputValue(Number(form.customFinishEpoch || 0)),
   };
 }
 
@@ -2622,14 +2688,14 @@ function updateExportDateTime(
     return {
       ...form,
       customStartTime: value,
-      customStartEpoch: String(secondsFromDateTimeLocal(value)),
+      customStartEpoch: String(secondsFromDateTimeInput(value)),
     };
   }
 
   return {
     ...form,
     customFinishTime: value,
-    customFinishEpoch: String(secondsFromDateTimeLocal(value)),
+    customFinishEpoch: String(secondsFromDateTimeInput(value)),
   };
 }
 
@@ -2642,14 +2708,14 @@ function updateExportEpoch(
     return {
       ...form,
       customStartEpoch: value,
-      customStartTime: dateTimeLocalFromSeconds(Number(value || 0)),
+      customStartTime: dateTimeInputValue(Number(value || 0)),
     };
   }
 
   return {
     ...form,
     customFinishEpoch: value,
-    customFinishTime: dateTimeLocalFromSeconds(Number(value || 0)),
+    customFinishTime: dateTimeInputValue(Number(value || 0)),
   };
 }
 
@@ -2662,7 +2728,7 @@ function exportSecondsFromForm(
     return Number(field === "start" ? form.customStartEpoch : form.customFinishEpoch);
   }
 
-  return secondsFromDateTimeLocal(field === "start" ? form.customStartTime : form.customFinishTime);
+  return secondsFromDateTimeInput(field === "start" ? form.customStartTime : form.customFinishTime);
 }
 
 function convertAttackWindowFormTimeMode(
@@ -2672,15 +2738,15 @@ function convertAttackWindowFormTimeMode(
   if (timeMode === "epoch") {
     return {
       ...form,
-      startEpoch: String(secondsFromDateTimeLocal(form.startTime)),
-      finishEpoch: String(secondsFromDateTimeLocal(form.finishTime)),
+      startEpoch: String(secondsFromDateTimeInput(form.startTime)),
+      finishEpoch: String(secondsFromDateTimeInput(form.finishTime)),
     };
   }
 
   return {
     ...form,
-    startTime: dateTimeLocalFromSeconds(Number(form.startEpoch || 0)),
-    finishTime: dateTimeLocalFromSeconds(Number(form.finishEpoch || 0)),
+    startTime: dateTimeInputValue(Number(form.startEpoch || 0)),
+    finishTime: dateTimeInputValue(Number(form.finishEpoch || 0)),
   };
 }
 
@@ -2693,14 +2759,14 @@ function updateAttackWindowDateTime(
     return {
       ...form,
       startTime: value,
-      startEpoch: String(secondsFromDateTimeLocal(value)),
+      startEpoch: String(secondsFromDateTimeInput(value)),
     };
   }
 
   return {
     ...form,
     finishTime: value,
-    finishEpoch: String(secondsFromDateTimeLocal(value)),
+    finishEpoch: String(secondsFromDateTimeInput(value)),
   };
 }
 
@@ -2713,14 +2779,14 @@ function updateAttackWindowEpoch(
     return {
       ...form,
       startEpoch: value,
-      startTime: dateTimeLocalFromSeconds(Number(value || 0)),
+      startTime: dateTimeInputValue(Number(value || 0)),
     };
   }
 
   return {
     ...form,
     finishEpoch: value,
-    finishTime: dateTimeLocalFromSeconds(Number(value || 0)),
+    finishTime: dateTimeInputValue(Number(value || 0)),
   };
 }
 
@@ -2733,7 +2799,7 @@ function attackWindowSecondsFromForm(
     return Number(field === "start" ? form.startEpoch : form.finishEpoch);
   }
 
-  return secondsFromDateTimeLocal(field === "start" ? form.startTime : form.finishTime);
+  return secondsFromDateTimeInput(field === "start" ? form.startTime : form.finishTime);
 }
 
 function updateDateTime(
@@ -2743,12 +2809,12 @@ function updateDateTime(
   value: string,
 ) {
   if (field === "start") {
-    onChange({ ...form, startTime: value, startEpoch: String(secondsFromDateTimeLocal(value)) });
+    onChange({ ...form, startTime: value, startEpoch: String(secondsFromDateTimeInput(value)) });
     return;
   }
 
   if (field === "finish") {
-    onChange({ ...form, finishTime: value, finishEpoch: String(secondsFromDateTimeLocal(value)) });
+    onChange({ ...form, finishTime: value, finishEpoch: String(secondsFromDateTimeInput(value)) });
     return;
   }
 
@@ -2756,7 +2822,7 @@ function updateDateTime(
     onChange({
       ...form,
       officialStartTime: value,
-      officialStartEpoch: value ? String(secondsFromDateTimeLocal(value)) : "",
+      officialStartEpoch: value ? String(secondsFromDateTimeInput(value)) : "",
     });
     return;
   }
@@ -2764,7 +2830,7 @@ function updateDateTime(
   onChange({
     ...form,
     officialFinishTime: value,
-    officialFinishEpoch: value ? String(secondsFromDateTimeLocal(value)) : "",
+    officialFinishEpoch: value ? String(secondsFromDateTimeInput(value)) : "",
   });
 }
 
@@ -2786,15 +2852,15 @@ function secondsFromFormTime(
   }
 
   if (field === "start") {
-    return secondsFromDateTimeLocal(form.startTime);
+    return secondsFromDateTimeInput(form.startTime);
   }
   if (field === "finish") {
-    return secondsFromDateTimeLocal(form.finishTime);
+    return secondsFromDateTimeInput(form.finishTime);
   }
   if (field === "officialStart") {
-    return secondsFromDateTimeLocal(form.officialStartTime);
+    return secondsFromDateTimeInput(form.officialStartTime);
   }
-  return secondsFromDateTimeLocal(form.officialFinishTime);
+  return secondsFromDateTimeInput(form.officialFinishTime);
 }
 
 function setOptionalTime<T extends "official_start_time" | "official_end_time">(
@@ -2847,8 +2913,12 @@ function optionalSecondsFromFormTime(
   return raw.trim() === "" ? null : secondsFromFormTime(form, field);
 }
 
-function secondsFromDateTimeLocal(value: string): number {
-  return Math.floor(new Date(value).getTime() / 1000);
+function timeFieldLabel(label: string, timeMode: AdminWarFormState["timeMode"]): string {
+  return `${label} (${timeMode === "epoch" ? "epoch seconds" : dateTimeInputZone()})`;
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 function formatPrize(value: number): string {
@@ -2861,12 +2931,6 @@ function formatPrize(value: number): string {
 
 function currentMonthKey(): string {
   return new Date().toISOString().slice(0, 7);
-}
-
-function dateTimeLocalFromSeconds(timestamp: number): string {
-  const date = new Date(timestamp * 1000);
-  const offsetDate = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return offsetDate.toISOString().slice(0, 16);
 }
 
 function utcDateFromDaysAgo(daysAgo: number): string {

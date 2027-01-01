@@ -3,21 +3,24 @@ import React from "react";
 import type { WarSummary } from "../api";
 import { getJson, postJson } from "../api/client";
 import { practicalDuration, type PracticalPhase, type PracticalPhaseSummary } from "../../../shared/practicalPhases";
+import { dateTimeInputValue, dateTimeInputZone, secondsFromDateTimeInput } from "../utils/dateTimeInput";
 import { formatNumber } from "../utils/format";
 import { CollapsiblePanel } from "./Common";
 import "./practicalPhases.css";
 
 type Response = PracticalPhaseSummary & { ok: boolean };
-type Draft = { action: string; phase_id?: string; revision: number; target: string; start: string; finish: string };
-const dateInput = (at: number | null) => at === null ? "" : new Date(at * 1000).toISOString().slice(0, 19);
-const epoch = (value: string) => value ? Math.floor(new Date(`${value}Z`).getTime() / 1000) : null;
-const time = (at: number | null) => at === null ? "—" : new Date(at * 1000).toISOString().replace("T", " ").replace(".000Z", " UTC");
+type Draft = { action: string; phase_id?: string; revision: number; target: string; start: string; finish: string; savedStart: number | null; savedFinish: number | null };
+const dateInput = (at: number | null) => dateTimeInputValue(at, true);
+// When clocks go back, one local time names two moments. An untouched field keeps its exact saved time.
+const epoch = (value: string, saved: number | null) => !value ? null :
+  saved !== null && dateInput(saved) === value ? saved : secondsFromDateTimeInput(value);
+const time = (at: number | null) => at === null ? "—" : dateInput(at).replace("T", " ");
 const duration = (seconds: number) => `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m ${seconds % 60}s`;
 const reasonLabel: Record<string, string> = {
-  target_already_met: "Target already met before reopening",
-  target_reached: "Cumulative target reached",
+  target_already_met: "Respect limit already met before reopening",
+  target_reached: "Respect limit reached",
   awaiting_reconciliation: "Waiting for score and attack reconciliation",
-  target_required: "A cumulative target is required",
+  target_required: "A respect limit is required",
   official_end: "War officially ended",
   admin_cancelled: "Cancelled by admin",
   history_correction: "Historical correction",
@@ -51,6 +54,7 @@ export function PracticalPhases({ war, admin = false, collapsible = false, onCha
     if (!data) return;
     setError(null);
     setDraft({ action, phase_id: phase?.id, revision: data.practical_revision,
+      savedStart: phase?.start_time ?? phase?.scheduled_start ?? null, savedFinish: phase?.finish_time ?? null,
       target: phase?.target == null ? "" : String(phase.target),
       start: dateInput(phase?.start_time ?? phase?.scheduled_start ?? (action === "add_history" ? now - 3600 : now + 3600)),
       finish: dateInput(phase?.finish_time ?? null) });
@@ -69,14 +73,14 @@ export function PracticalPhases({ war, admin = false, collapsible = false, onCha
   const history = draft?.action.includes("history");
   const countedTime = `${duration(practicalDuration(phases, Math.min(now, war.official_end_time ?? now)))} counted`;
   const content = <>
-    <p>Targets are cumulative across the whole war. Only attacks within practical windows count toward practical statistics.</p>
+    <p>Respect limits are cumulative across the whole war. Only attacks within practical windows count toward practical statistics. Times are in {dateTimeInputZone()}.</p>
     {error && <p role="alert" className="error-banner">{error}</p>}
     {!data && !error && <p>Loading phases…</p>}
     {!!data?.practical_rebuild_pending && <p role="status">Statistics are awaiting recalculation. {admin && <button disabled={busy} onClick={() => void mutate({ action: "retry", revision: data.practical_revision })}>Retry recalculation</button>}</p>}
     <div className="practical-phases-table"><table>
-      <thead><tr><th>Phase</th><th>Overall target</th><th>Start / planned start</th><th>Finish</th><th>Practical time</th><th>Status</th>{admin && <th>Actions</th>}</tr></thead>
+      <thead><tr><th>Phase</th><th>Faction respect limit</th><th>Start / planned start</th><th>Finish</th><th>Practical time</th><th>Status</th>{admin && <th>Actions</th>}</tr></thead>
       <tbody>{phases.map((phase, index) => <tr key={phase.id}>
-        <td>{index + 1}</td><td>{phase.target === null ? "Target needed" : formatNumber(phase.target)}</td>
+        <td>{index + 1}</td><td>{phase.target === null ? "Limit needed" : formatNumber(phase.target)}</td>
         <td>{time(phase.start_time ?? phase.scheduled_start)}</td><td>{time(phase.finish_time)}</td>
         <td>{duration(practicalDuration([phase], Math.min(now, war.official_end_time ?? now)))}</td>
         <td><strong>{phase.status}</strong>{phase.reason && <small>{reasonLabel[phase.reason] ?? phase.reason}</small>}</td>
@@ -86,7 +90,7 @@ export function PracticalPhases({ war, admin = false, collapsible = false, onCha
             <button disabled={busy} onClick={() => void mutate({ action: "start_now", phase_id: phase.id, revision: data!.practical_revision })}>Start now</button>
             <button disabled={busy} onClick={() => void mutate({ action: "cancel", phase_id: phase.id, revision: data!.practical_revision })}>Cancel</button>
           </>}
-          {phase.status === "active" && <button disabled={busy} onClick={() => edit("set_target", phase)}>Edit target</button>}
+          {phase.status === "active" && <button disabled={busy} onClick={() => edit("set_target", phase)}>Edit limit</button>}
           {phase.status === "completed" && <>
             <button disabled={busy} onClick={() => edit("edit_history", phase)}>Correct</button>
             <button disabled={busy} onClick={() => edit("remove_history", phase)}>Remove</button>
@@ -104,17 +108,17 @@ export function PracticalPhases({ war, admin = false, collapsible = false, onCha
     {admin && draft && <form className="practical-phase-form" onSubmit={(event) => {
       event.preventDefault();
       void mutate({ action: draft.action, phase_id: draft.phase_id, revision: draft.revision,
-        target: Number(draft.target), start_time: epoch(draft.start), finish_time: epoch(draft.finish) });
+        target: Number(draft.target), start_time: epoch(draft.start, draft.savedStart), finish_time: epoch(draft.finish, draft.savedFinish) });
     }}>
-      <h4>{draft.action === "remove_history" ? "Remove recorded phase" : history ? "Correct phase history" : draft.action === "reopen" ? "Reopen immediately" : draft.action === "set_target" ? "Change current cumulative target" : "Plan reopening"}</h4>
+      <h4>{draft.action === "remove_history" ? "Remove recorded phase" : history ? "Correct phase history" : draft.action === "reopen" ? "Reopen immediately" : draft.action === "set_target" ? "Change faction respect limit" : "Plan reopening"}</h4>
       {history && <p>Saving this correction recalculates which attacks count and updates practical statistics. The edit is recorded in history.</p>}
       {draft.action !== "remove_history" && <>
-        <label>Cumulative faction target<input type="number" min="0.01" step="any" required value={draft.target} onChange={(e) => setDraft({ ...draft, target: e.target.value })} /></label>
-        {!["reopen", "set_target"].includes(draft.action) && <label>Start (TCT / UTC)<input type="datetime-local" step="1" required value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} /></label>}
+        <label>Faction respect limit (whole war)<input type="number" min="0.01" step="any" required value={draft.target} onChange={(e) => setDraft({ ...draft, target: e.target.value })} /></label>
+        {!["reopen", "set_target"].includes(draft.action) && <label>Start ({dateTimeInputZone()})<input type="datetime-local" step="1" required value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} /></label>}
         {history && <div>
-          <label>Finish (TCT / UTC, optional)<input type="datetime-local" step="1" value={draft.finish} onChange={(e) => setDraft({ ...draft, finish: e.target.value })} /></label>
-          <p>Leave blank to finish at the attack that reaches the cumulative target. If the war is still open and the target has not been reached, the phase stays open and closes automatically.</p>
-          {draft.finish && <button type="button" onClick={() => setDraft({ ...draft, finish: "" })}>Use score target</button>}
+          <label>Finish ({dateTimeInputZone()}, optional)<input type="datetime-local" step="1" value={draft.finish} onChange={(e) => setDraft({ ...draft, finish: e.target.value })} /></label>
+          <p>Leave blank to finish at the attack that reaches the respect limit. If the war is still open and the limit has not been reached, the phase stays open and closes automatically.</p>
+          {draft.finish && <button type="button" onClick={() => setDraft({ ...draft, finish: "" })}>Finish at respect limit</button>}
         </div>}
       </>}
       <div className="practical-phase-actions"><button type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</button><button type="button" disabled={busy} onClick={() => setDraft(null)}>Cancel</button></div>

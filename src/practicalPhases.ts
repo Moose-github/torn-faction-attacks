@@ -135,7 +135,7 @@ async function automaticHistoryPhase(env: Env, war: PhaseWar, phase: PracticalPh
   }
   const crossing = phaseTargetCrossing(rows, phase.target);
   if (crossing !== null && crossing < phase.start_time!) {
-    throw new Error("The cumulative target was reached before this phase starts. Choose a higher target or an earlier start.");
+    throw new Error("The respect limit was reached before this phase starts. Choose a higher limit or an earlier start.");
   }
   if (crossing === null && (war.official_end_time !== null || war.status !== "active")) {
     throw new Error("The target was not reached before the war ended. Choose a lower target or enter a finish time.");
@@ -252,7 +252,7 @@ export async function mutatePracticalPhases(request: Request, url: URL, env: Env
       return parsed;
     };
     const needsTarget = ["reopen", "schedule", "update", "add_history", "edit_history", "set_target"].includes(String(body.action));
-    if (needsTarget && (!Number.isFinite(target) || target <= 0)) throw new Error("A positive cumulative target is required");
+    if (needsTarget && (!Number.isFinite(target) || target <= 0)) throw new Error("A positive faction respect limit is required");
     const create = (start: number): PracticalPhase => ({ id: crypto.randomUUID(), war_id: war.id, target,
       scheduled_start: start, start_time: null, finish_time: null, status: "scheduled", reason: null, removed_at: null, effects_pending: 0 });
     if (body.action === "reopen" || body.action === "schedule") {

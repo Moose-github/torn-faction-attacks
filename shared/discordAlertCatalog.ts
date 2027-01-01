@@ -114,11 +114,11 @@ export const DISCORD_ALERTS = [
   {
     key: DISCORD_ALERT_KEYS.termedWarAutoEnd,
     name: "Termed war auto-end",
-    description: "Notifications when a termed war score limit is reached.",
+    description: "Notifications when a termed war respect limit is reached.",
     subscribable: false,
     defaultEnabled: true,
     configurable: true,
-    admin: { label: "Termed war auto-end notice", description: "Sends a Discord notice when a termed war score limit has been reached.", order: 13 },
+    admin: { label: "Termed war auto-end notice", description: "Sends a Discord notice when a termed war respect limit has been reached.", order: 13 },
   },
   {
     key: DISCORD_ALERT_KEYS.bigAlsShoplifting,

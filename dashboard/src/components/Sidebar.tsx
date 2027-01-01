@@ -1,5 +1,5 @@
 import React from "react";
-import { Coins, Ghost, CalendarClock, ChevronDown, ChevronRight, TrendingUp, Swords, Beaker, Award, Users, MessagesSquare } from "lucide-react";
+import { Coins, Ghost, CalendarClock, ChevronDown, ChevronRight, TrendingUp, Swords, Beaker, Award, Users, Menu, MessagesSquare, X } from "lucide-react";
 import { WarSummary, WarType } from "../api";
 import { useChainWatchLive } from "../hooks/ChainWatchLiveProvider";
 import { EmptyState } from "./Common";
@@ -13,7 +13,7 @@ export function Sidebar({
   warType,
   onWarTypeChange,
   view,
-  onViewChange,
+  onViewChange: openView,
   wars,
   selectedWarName,
   isLoadingWars,
@@ -31,7 +31,7 @@ export function Sidebar({
   dataHealthIcon,
   adminIcon,
   isAdmin,
-  onWarSelect,
+  onWarSelect: openWar,
   onRecordedWarsOpenChange,
 }: {
   warType: WarType;
@@ -58,6 +58,8 @@ export function Sidebar({
   onWarSelect: (name: string) => void;
   onRecordedWarsOpenChange?: (open: boolean) => void;
 }) {
+  // Only narrow screens collapse the menu; the styles keep it open beside the page on wide ones.
+  const [menuOpen, setMenuOpen] = React.useState(false);
   const { data: liveChain } = useChainWatchLive();
   const hasActiveChainWatch = liveChain?.demand.active ?? null;
   const chainWatchInMiscellaneous = hasActiveChainWatch === false;
@@ -88,6 +90,16 @@ export function Sidebar({
     onRecordedWarsOpenChange?.(recordedWarsOpen);
   }, [onRecordedWarsOpenChange, recordedWarsOpen]);
 
+  function onViewChange(nextView: AppView) {
+    setMenuOpen(false);
+    openView(nextView);
+  }
+
+  function onWarSelect(name: string) {
+    setMenuOpen(false);
+    openWar(name);
+  }
+
   function toggleGroup(group: SidebarGroupId) {
     setCollapsedGroups((current) => ({
       ...current,
@@ -96,7 +108,12 @@ export function Sidebar({
   }
 
   return (
-    <aside className="sidebar">
+    <aside className={menuOpen ? "sidebar menu-open" : "sidebar"}>
+      <button type="button" className="sidebar-link sidebar-menu-toggle" aria-expanded={menuOpen}
+        onClick={() => setMenuOpen((current) => !current)}>
+        {menuOpen ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
+        <span>{menuOpen ? "Close menu" : "Menu"}</span>
+      </button>
       <section className="panel sidebar-panel sidebar-pages-panel">
         <SidebarLink
           active={view === "dashboard"}
