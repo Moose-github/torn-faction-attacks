@@ -5,6 +5,7 @@
 -- Cloudflare D1 migration history lives in migrations/ and remains the source
 -- of truth for deployed databases.
 -- Data migration 0174 converts legacy repeat war names to ordinal suffixes.
+-- Data migration 0215 enables retaliation role mentions for role 1119319338864869398.
 
 CREATE TABLE admin_access_revocations (
   torn_user_id INTEGER PRIMARY KEY,

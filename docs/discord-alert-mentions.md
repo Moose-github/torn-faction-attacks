@@ -23,6 +23,11 @@ mentions. Their initial reminder instead goes directly to the sheet's channel
 and pings only the upcoming watcher, with an **I'm ready** button to check in.
 No backup roles are preconfigured.
 
+Migration `0215_seed_retaliation_role_mention.sql` enables role `1119319338864869398`
+for retaliation opportunities. New opportunity messages ping this role; later
+status edits do not ping it again. This selection remains editable through
+**Edit mentions** and preserves other configured mentions.
+
 The bot must have permission to mention the selected roles/groups in the target
 channel. Discord uses `allowed_mentions.parse: ["everyone"]` for both broadcast
 types, with the selected `@everyone` and/or `@here` text placed in message content.
