@@ -23,7 +23,8 @@ const rows = () => db.sqlite.prepare("SELECT * FROM bank_requests ORDER BY id").
 const sent = (method, part) => calls.filter(call => call.method === method && call.url.includes(part));
 const posts = () => sent("POST", `/channels/${BANK_CHANNEL}/messages`);
 const edits = () => sent("PATCH", `/channels/${BANK_CHANNEL}/messages/`);
-const fields = data => Object.fromEntries(data.embeds[0].fields.map(field => [field.name, field.value]));
+const text = data => data.embeds[0].description;
+const labels = data => data.components.flatMap(row => row.components.map(item => item.label));
 
 function setTime(seconds) {
   vi.setSystemTime(new Date(seconds * 1000));
@@ -123,14 +124,13 @@ describe("/withdraw", () => {
     const { body } = posts()[0];
     expect(body.content).toBe(`<@&${BANKER_ROLE}>`);
     expect(body.allowed_mentions).toEqual({ parse: [], users: [], roles: [BANKER_ROLE] });
-    expect(fields(body)).toEqual({
-      Member: `<@${MEMBER}>`, Amount: "$16,000,000", Balance: "$20,000,000", Deadline: "None",
-      "DM requested": "No", Status: "Waiting for a banker",
-    });
-    expect(body.embeds[0].title).toBe("Withdrawal request: Alice");
-    expect(body.embeds[0].description).toBe(`[Give money](${giveMoneyUrl(1, 16_000_000)})`);
+    expect(body.embeds).toEqual([{
+      title: "Withdrawal request: Alice", color: expect.any(Number),
+      description: `<@${MEMBER}> · **$16,000,000** of $20,000,000`,
+    }]);
     expect(body.components).toEqual([{ type: 1, components: [
       { type: 2, style: 3, label: "Claim", custom_id: "discord:withdraw:claim:1" },
+      { type: 2, style: 5, label: "Give money", url: giveMoneyUrl(1, 16_000_000) },
     ] }]);
     expect(rows()).toMatchObject([{ status: "open", amount: 16_000_000, message_id: "900001", channel_id: BANK_CHANNEL }]);
   });
@@ -138,9 +138,13 @@ describe("/withdraw", () => {
   it("shows a chosen deadline and DM request", async () => {
     await withdraw({ amount: "full", deadline: 30, dm: true });
     const deadline = NOW + 30 * 60;
-    expect(fields(posts()[0].body)).toMatchObject({
-      Amount: "$20,000,000", Deadline: `<t:${deadline}:t> (<t:${deadline}:R>)`, "DM requested": "Yes",
-    });
+    expect(text(posts()[0].body)).toBe(
+      `<@${MEMBER}> · **$20,000,000** of $20,000,000\n<t:${deadline}:t> (<t:${deadline}:R>) · DM requested`);
+  });
+
+  it("shows a DM request without a deadline", async () => {
+    await withdraw({ amount: "16m", dm: true });
+    expect(text(posts()[0].body).split("\n").slice(1)).toEqual(["DM requested"]);
   });
 
   it("builds a give-money link in Torn's faction controls format", () => {
@@ -169,7 +173,7 @@ describe("/withdraw", () => {
     expect((await withdraw({ amount: "full" })).content).toContain("Enter a specific amount");
     expect(rows()).toEqual([]);
     await withdraw({ amount: "16m" });
-    expect(fields(posts()[0].body).Balance).toBe("Not verified");
+    expect(text(posts()[0].body)).toBe(`<@${MEMBER}> · **$16,000,000** · balance not verified`);
   });
 
   it("refuses people who are not linked current members, and other servers", async () => {
@@ -207,7 +211,7 @@ describe("/withdraw", () => {
     setTime(NOW + 15 * 60);
     await withdraw({ amount: "2m" });
     expect(rows().map(row => row.status)).toEqual(["expired", "open"]);
-    expect(fields(edits()[0].body).Status).toContain("Don't send");
+    expect(text(edits()[0].body)).toContain("Don't send");
   });
 
   it("reports a refused post without leaving a claimable request", async () => {
@@ -226,15 +230,14 @@ describe("/withdraw", () => {
 });
 
 describe("Claim button", () => {
-  it("records the banker, removes the button and keeps the link, without a DM by default", async () => {
+  it("records the banker and keeps only the give-money button, without a DM by default", async () => {
     await withdraw();
     calls = [];
     const response = await press("claim", 1, BANKER);
     expect(response.type).toBe(7);
-    expect(response.data.components).toEqual([]);
+    expect(labels(response.data)).toEqual(["Give money"]);
     expect(response.data.allowed_mentions).toEqual({ parse: [] });
-    expect(fields(response.data).Status).toBe(`Claimed by <@${BANKER}> <t:${NOW}:R>`);
-    expect(response.data.embeds[0].description).toContain("Give money");
+    expect(text(response.data).split("\n").slice(1)).toEqual([`Claimed by <@${BANKER}> <t:${NOW}:R>`]);
     expect(rows()).toMatchObject([{ status: "claimed", claimed_by_discord_id: BANKER }]);
     expect(calls).toEqual([]);
   });
@@ -282,7 +285,6 @@ describe("Claim button", () => {
     expect(rows()[0]).toMatchObject({ status: "expired", claimed_by_discord_id: null });
     expect(calls).toHaveLength(1);
     expect(edits()[0].body.components).toEqual([]);
-    expect(edits()[0].body.embeds[0].description).toBeUndefined();
   });
 });
 
@@ -291,7 +293,8 @@ describe("Cancel button", () => {
     await withdraw();
     const response = await press("cancel", 1, MEMBER);
     expect(response).toMatchObject({ type: 7, data: { content: expect.stringContaining("was cancelled"), components: [] } });
-    expect(fields(edits()[0].body).Status).toContain("Cancelled");
+    expect(text(edits()[0].body)).toContain("Cancelled");
+    expect(edits()[0].body.components).toEqual([]);
     expect((await press("claim", 1, BANKER)).data.content).toContain("was cancelled");
     expect((await withdraw({ amount: "2m" })).content).toContain("was sent");
   });

@@ -215,30 +215,33 @@ export async function maintainBankRequests(env: Env, now = nowSeconds()): Promis
 }
 
 function requestCard(request: BankRequest): NonNullable<DiscordInteractionResponse["data"]> {
-  const payable = request.status === "open" || request.status === "claimed";
+  const amount = `**${formatMoney(request.amount)}**`;
+  const extras = [
+    request.deadline_at === null ? "" : deadlineText(request),
+    request.dm_requested ? "DM requested" : "",
+  ].filter(Boolean).join(" · ");
   const status = {
-    open: "Waiting for a banker",
+    open: "",
     claimed: `Claimed by <@${request.claimed_by_discord_id}> <t:${request.closed_at}:R>`,
     cancelled: "Cancelled by the member. Don't send.",
     expired: "Deadline passed. Don't send.",
   }[request.status];
+  const claimButton = {
+    type: 2, style: 3, label: "Claim", custom_id: `${DISCORD_COMPONENT_IDS.withdrawClaimPrefix}${request.id}`,
+  };
+  const giveMoneyButton = { type: 2, style: 5, label: "Give money", url: giveMoneyUrl(request.torn_user_id, request.amount) };
+  const buttons = { open: [claimButton, giveMoneyButton], claimed: [giveMoneyButton], cancelled: [], expired: [] }[request.status];
   return {
     embeds: [{
       title: `Withdrawal request: ${escapeMarkdown(request.member_name)}`,
       color: COLORS[request.status],
-      ...(payable ? { description: `[Give money](${giveMoneyUrl(request.torn_user_id, request.amount)})` } : {}),
-      fields: [
-        { name: "Member", value: `<@${request.discord_user_id}>`, inline: true },
-        { name: "Amount", value: formatMoney(request.amount), inline: true },
-        { name: "Balance", value: request.balance === null ? "Not verified" : formatMoney(request.balance), inline: true },
-        { name: "Deadline", value: deadlineText(request), inline: true },
-        { name: "DM requested", value: request.dm_requested ? "Yes" : "No", inline: true },
-        { name: "Status", value: status, inline: false },
-      ],
+      description: [
+        `<@${request.discord_user_id}> · ${amount}${request.balance === null ? " · balance not verified" : ` of ${formatMoney(request.balance)}`}`,
+        extras,
+        status,
+      ].filter(Boolean).join("\n"),
     }],
-    components: request.status === "open" ? [{ type: 1, components: [{
-      type: 2, style: 3, label: "Claim", custom_id: `${DISCORD_COMPONENT_IDS.withdrawClaimPrefix}${request.id}`,
-    }] }] : [],
+    components: buttons.length ? [{ type: 1, components: buttons }] : [],
   };
 }
 

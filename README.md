@@ -484,13 +484,15 @@ caller's own faction balance. The bot never moves money itself.
 
 The caller is matched to a current faction member in the same way as `/bal`, and an
 amount above their balance is refused. If Torn's balance lookup is down, a specific
-amount still goes through with the balance marked "Not verified". A member can have
+amount still goes through with the balance marked "balance not verified". A member can have
 one unclaimed request at a time and can cancel it until it is claimed. Running the
 command again shows the open request.
 
-The bankers' card shows the member's name and Discord mention, amount, balance, deadline,
-whether a DM was requested, a **Give money** link and a **Claim** button. The first
-banker to claim is expected to send the money, so there is no second step or undo.
+The bankers' card shows the member's name and Discord mention, amount and balance, with
+**Claim** and **Give money** buttons. A deadline or DM request appears only when the
+member chose one. **Give money** stays after a claim, but is removed if the request is
+cancelled or expires. The first banker to claim is expected to send the money, so there
+is no second step or undo.
 Claiming stops working at the deadline. The 15-minute maintenance run marks overdue
 cards as expired and deletes closed requests after 30 days.
 
